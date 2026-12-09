@@ -144,6 +144,27 @@ The receiving backend must:
 - Recompute HMAC using the shared secret
 - Compare signature values securely
 
+### Timestamped signature (V2)
+
+Every delivery also carries, next to the unchanged `X-Webhook-Signature`:
+
+```
+X-Webhook-Timestamp: 1765245600
+X-Webhook-Signature-V2: sha256=<hex of HMAC-SHA256(secret, "1765245600" + "." + raw_body)>
+```
+
+The timestamp is Unix seconds taken when that attempt is made, so retries and dead-letter replays carry a fresh one. The key is the same as for `X-Webhook-Signature` (an unsigned subscription signs with an empty key). Receiver rule: recompute V2 over `timestamp + "." + raw body`, compare in constant time, and reject when the timestamp is more than 300 seconds from your clock. That rejects a captured request replayed later.
+
+```python
+import hmac, hashlib, time
+
+def verify_webhook_v2(raw_body: bytes, ts_header: str, sig_header: str, secret: str, tolerance=300) -> bool:
+    if not sig_header.startswith("sha256=") or abs(time.time() - int(ts_header)) > tolerance:
+        return False
+    expected = hmac.new(secret.encode(), ts_header.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig_header[len("sha256="):])
+```
+
 Requests with invalid signatures must be rejected.
 
 Webhook signature validation is mandatory for secure deployments.

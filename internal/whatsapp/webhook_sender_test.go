@@ -2,9 +2,11 @@ package whatsapp
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -139,5 +141,66 @@ func TestDialerBlocksLinkLocal(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "blocked SSRF: resolved to link-local IP") {
 			t.Fatalf("policy %v: err = %v, want link-local block", pol.Entries(), err)
 		}
+	}
+}
+
+func TestSendSetsTimestampAndV2Signature(t *testing.T) {
+	var hdr http.Header
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hdr = r.Header.Clone()
+		body, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	ws, enc := newTestSender(t, 0)
+	ws.SetTestClock(func() time.Time { return time.Unix(1765245600, 0) })
+	if err := ws.Send(context.Background(), srv.URL, enc, map[string]any{"event": "message.incoming"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hdr.Get("X-Webhook-Signature"), "sha256="+hmacSha256Hex("hmac-secret", body); got != want {
+		t.Fatalf("v1 signature = %s, want %s (unchanged)", got, want)
+	}
+	if hdr.Get("X-Webhook-Timestamp") != "1765245600" {
+		t.Fatalf("timestamp = %q", hdr.Get("X-Webhook-Timestamp"))
+	}
+	if got, want := hdr.Get("X-Webhook-Signature-V2"), "sha256="+hmacSha256Hex("hmac-secret", append([]byte("1765245600."), body...)); got != want {
+		t.Fatalf("v2 signature = %s, want %s", got, want)
+	}
+
+	// Unsigned subscription: both signatures use the empty key.
+	if err := ws.Send(context.Background(), srv.URL, "", map[string]any{"x": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hdr.Get("X-Webhook-Signature-V2"), "sha256="+hmacSha256Hex("", append([]byte("1765245600."), body...)); got != want {
+		t.Fatalf("empty-key v2 = %s, want %s", got, want)
+	}
+}
+
+func TestSendWithRetryRefreshesTimestamp(t *testing.T) {
+	var mu sync.Mutex
+	var stamps []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		stamps = append(stamps, r.Header.Get("X-Webhook-Timestamp"))
+		n := len(stamps)
+		mu.Unlock()
+		if n < 3 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	ws, enc := newTestSender(t, 3)
+	var tick int64 = 1765245600
+	ws.SetTestClock(func() time.Time { return time.Unix(atomic.AddInt64(&tick, 7), 0) })
+	if err := ws.sendWithRetry(context.Background(), srv.URL, enc, map[string]any{"k": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if len(stamps) != 3 || stamps[0] == stamps[1] || stamps[1] == stamps[2] {
+		t.Fatalf("timestamps = %v, want a fresh value per attempt", stamps)
 	}
 }

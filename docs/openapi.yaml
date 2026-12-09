@@ -177,8 +177,12 @@ components:
       type: object
       description: >
         The flat outbound webhook shape delivered to your subscription URL,
-        signed with `X-Webhook-Signature: sha256=<hex>` when the subscription has
-        a secret. Every payload carries `event` at the top level plus per-event
+        signed with `X-Webhook-Signature: sha256=<hex>` (HMAC-SHA256 of the raw
+        body) plus `X-Webhook-Timestamp: <unix seconds>` and
+        `X-Webhook-Signature-V2: sha256=<hex of HMAC-SHA256(secret, timestamp + "." + body)>`.
+        Receivers should verify V2 in constant time and reject a timestamp more
+        than 300 seconds from their clock. A subscription without a secret is
+        signed with an empty key. Every payload carries `event` at the top level plus per-event
         fields (message.incoming keeps its message fields top-level for
         zero-break back-compat).
       properties:

@@ -157,7 +157,7 @@ func TestSendAsyncSemaphoreFullPersistsDeadLetter(t *testing.T) {
 func TestReplayDeliversAndDeletes(t *testing.T) {
 	var fail int32 = 1
 	var body []byte
-	var sig string
+	var sig, ts, sigV2 string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if atomic.LoadInt32(&fail) == 1 {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -166,6 +166,8 @@ func TestReplayDeliversAndDeletes(t *testing.T) {
 		body = make([]byte, r.ContentLength)
 		r.Body.Read(body)
 		sig = r.Header.Get("X-Webhook-Signature")
+		ts = r.Header.Get("X-Webhook-Timestamp")
+		sigV2 = r.Header.Get("X-Webhook-Signature-V2")
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -185,6 +187,7 @@ func TestReplayDeliversAndDeletes(t *testing.T) {
 	cipher2 := cipherx.NewCipher("0123456789abcdef0123456789abcdef")
 	ws2 := NewWebhookSender(cipher2, newTestLogger(t), &config.Config{WebhookMaxRetries: 0}, db)
 	ws2.httpClient = &http.Client{Timeout: 2 * time.Second}
+	ws2.SetTestClock(func() time.Time { return time.Unix(1765249200, 0) })
 	atomic.StoreInt32(&fail, 0)
 
 	items, err := ws2.ListDeadLetters(context.Background(), 50, 0)
@@ -206,6 +209,13 @@ func TestReplayDeliversAndDeletes(t *testing.T) {
 	h := hmacSha256Hex("hmac-secret", body)
 	if sig != "sha256="+h {
 		t.Fatalf("signature mismatch: got %s want sha256=%s", sig, h)
+	}
+	// V2 carries the replay-time timestamp, not the original attempt's.
+	if ts != "1765249200" {
+		t.Fatalf("X-Webhook-Timestamp = %q, want replay time", ts)
+	}
+	if want := "sha256=" + hmacSha256Hex("hmac-secret", append([]byte(ts+"."), body...)); sigV2 != want {
+		t.Fatalf("V2 signature = %s, want %s", sigV2, want)
 	}
 
 	// Replay of the deleted row is 404-class.

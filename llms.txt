@@ -264,6 +264,10 @@ Incoming-message webhooks include an `addressing_mode` field:
 - `"pn"` - `from` is a callable `@s.whatsapp.net` phone number
 - `"lid"` - the sender could only be resolved to an opaque `@lid` (e.g. a group LID-only participant); do not treat `from` as dialable
 
+### Webhook signatures
+
+Each delivery carries `X-Webhook-Signature: sha256=HMAC(secret, body)` (unchanged) plus `X-Webhook-Timestamp: <unix seconds>` and `X-Webhook-Signature-V2: sha256=HMAC(secret, "<timestamp>." + body)`. Verify V2 in constant time and reject timestamps more than 300 s from your clock (replay protection). The timestamp is fresh per attempt, including retries and dead-letter replays.
+
 ### Webhook targets
 
 Webhook URLs resolving to private addresses (loopback, RFC 1918, unique-local) are refused at `POST /webhook` (400) and at delivery (dialed address re-checked; redirects not followed). To deliver inside a private network (e.g. a Docker network), set `WEBHOOK_PRIVATE_ALLOWLIST` to the service name or CIDR. Link-local (`169.254.0.0/16`, `fe80::/10`) is never allowed.

@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Versions follow
 ## [Unreleased]
 
 ### Added
+- **Timestamped webhook signature**: every delivery carries `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` (`HMAC-SHA256(secret, timestamp + "." + body)`) next to the unchanged `X-Webhook-Signature`. The timestamp is fresh per attempt, so retries and dead-letter replays verify under a 300 s receiver window.
 - **Reactions, edits and deletions get real types**: `message.incoming` with `type: reaction` (`reaction { emoji, target_id, target_from_me }`), `revoke` (`target_id`) and `edit` (`target_id`, `text`), in webhooks and `GET /message/incoming`. What stays `unknown` carries `raw_type` (protobuf field name).
 - **`reply_to` on incoming messages**: a message that quotes another carries `reply_to { id, sender, from_me, text }` in webhooks and `GET /message/incoming`. `from_me` matches both the account's phone-number JID and its LID; `text` is capped at 200 characters.
 - **Media result fields**: incoming `media` gains `hosted` (true only when `url` points to the gateway's storage) and `error` (`too_large`, `unsupported_type`, `download_failed`) so consumers no longer guess whether `url` is fetchable.

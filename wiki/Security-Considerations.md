@@ -240,7 +240,7 @@ history and therefore no tokens. To avoid it:
 - **Always use HMAC verification** for webhooks
 - **Use HTTPS endpoints** for webhook URLs
 - **Validate payload structure** before processing
-- **Implement replay attack protection** (timestamp validation)
+- **Implement replay attack protection**: verify `X-Webhook-Signature-V2` (HMAC over `X-Webhook-Timestamp + "." + body`) and reject timestamps more than 300 seconds old
 - **Rate limit webhook processing**
 - **Log all webhook events** for auditing
 

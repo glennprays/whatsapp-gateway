@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	customLog "github.com/glennprays/log"
@@ -37,6 +38,15 @@ type WebhookSender struct {
 	backoff    time.Duration
 	sem        chan struct{}
 	dlq        *deadLetterStore
+	now        func() time.Time
+}
+
+// clock returns the signing time; nil now (test literals) means time.Now.
+func (ws *WebhookSender) clock() time.Time {
+	if ws.now != nil {
+		return ws.now()
+	}
+	return time.Now()
 }
 
 func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *config.Config, db *sql.DB) *WebhookSender {
@@ -130,6 +140,16 @@ func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecr
 	h.Write(jsonPayload)
 	signature := hex.EncodeToString(h.Sum(nil))
 
+	// V2 signs "<unix seconds>.<body>" so receivers can reject replays. The
+	// timestamp is taken per attempt: retries and dead-letter replays get a
+	// fresh one.
+	ts := strconv.FormatInt(ws.clock().Unix(), 10)
+	h2 := hmac.New(sha256.New, []byte(hmacSecret))
+	h2.Write([]byte(ts))
+	h2.Write([]byte{'.'})
+	h2.Write(jsonPayload)
+	signatureV2 := hex.EncodeToString(h2.Sum(nil))
+
 	// Create HTTP request
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(jsonPayload))
 	if err != nil {
@@ -139,6 +159,8 @@ func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecr
 	// Set headers
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Webhook-Signature", fmt.Sprintf("sha256=%s", signature))
+	req.Header.Set("X-Webhook-Timestamp", ts)
+	req.Header.Set("X-Webhook-Signature-V2", "sha256="+signatureV2)
 	req.Header.Set("User-Agent", "WhatsApp-Gateway-Webhook/1.0")
 
 	// Send request

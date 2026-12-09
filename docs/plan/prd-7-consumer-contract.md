@@ -11,7 +11,7 @@
 | WAGA-4 | Media: MIME normalization, `hosted` and `error`, honor the fallback key, check before download | M | none | yes (a, b), new (c, d) | ☑ |
 | WAGA-3 | `reply_to` quoted context on incoming messages | S | none | yes | ☑ |
 | WAGA-7 | Inbound parse gaps: `reaction`, `revoke`, `edit`, drop protocol traffic, `raw_type` | M | none | new | ☑ |
-| WAGA-5 | `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` | S | none | yes | ☐ |
+| WAGA-5 | `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` | S | none | yes | ☑ |
 | WAGA-6 | `Retry-After` on pacing and read-budget 429s | S | none | new | ☐ |
 | WAGA-0 | `GET /meta` capability discovery | S | none | new | ☐ |
 
