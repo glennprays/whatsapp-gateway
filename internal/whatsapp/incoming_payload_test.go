@@ -408,3 +408,88 @@ func (failingNoFallback) DownloadAndStoreMedia(ctx context.Context, traceID, pho
 	return "", errors.New("cdn down")
 }
 func (failingNoFallback) FallbackToWhatsAppURL() bool { return false }
+
+func incomingWith(m *proto.Message) *events.Message {
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Sender: types.NewJID("6281300000821", types.DefaultUserServer),
+				Chat:   types.NewJID("6281300000821", types.DefaultUserServer),
+			},
+			ID:        "in-1",
+			Timestamp: time.Unix(1765245600, 0),
+		},
+		Message: m,
+	}
+}
+
+func TestBuildWebhookPayloadReplyTo(t *testing.T) {
+	long := strings.Repeat("é", 250)
+	cases := []struct {
+		name string
+		msg  *proto.Message
+		want map[string]interface{} // nil: no reply_to
+	}{
+		{"text reply", &proto.Message{ExtendedTextMessage: &proto.ExtendedTextMessage{
+			Text: new("yang ini berapa?"),
+			ContextInfo: &proto.ContextInfo{
+				StanzaID:      new("Q1"),
+				Participant:   new("6281200000001:7@s.whatsapp.net"),
+				QuotedMessage: &proto.Message{Conversation: new("Stok ready")},
+			},
+		}}, map[string]interface{}{"id": "Q1", "sender": "6281200000001@s.whatsapp.net", "from_me": true, "text": "Stok ready"}},
+		{"captioned media reply", &proto.Message{ImageMessage: &proto.ImageMessage{
+			ContextInfo: &proto.ContextInfo{
+				StanzaID:      new("Q2"),
+				Participant:   new("6281300000821@s.whatsapp.net"),
+				QuotedMessage: &proto.Message{VideoMessage: &proto.VideoMessage{Caption: new("promo")}},
+			},
+		}}, map[string]interface{}{"id": "Q2", "sender": "6281300000821@s.whatsapp.net", "from_me": false, "text": "promo"}},
+		{"no context", &proto.Message{Conversation: new("hi")}, nil},
+		{"empty stanza id", &proto.Message{ExtendedTextMessage: &proto.ExtendedTextMessage{
+			Text: new("x"), ContextInfo: &proto.ContextInfo{StanzaID: new("")},
+		}}, nil},
+		{"long multibyte quote", &proto.Message{ExtendedTextMessage: &proto.ExtendedTextMessage{
+			Text: new("x"),
+			ContextInfo: &proto.ContextInfo{
+				StanzaID:      new("Q3"),
+				QuotedMessage: &proto.Message{Conversation: new(long)},
+			},
+		}}, map[string]interface{}{"id": "Q3", "from_me": false, "text": strings.Repeat("é", 200)}},
+		{"own LID participant", &proto.Message{ExtendedTextMessage: &proto.ExtendedTextMessage{
+			Text: new("x"),
+			ContextInfo: &proto.ContextInfo{
+				StanzaID:    new("Q4"),
+				Participant: new("99887766@lid"),
+			},
+		}}, map[string]interface{}{"id": "Q4", "sender": "99887766@lid", "from_me": true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := incomingWith(tc.msg)
+			p := BuildWebhookPayload(ev, nil, "t", "x", selfClient(), time.Second)
+			got, has := p["reply_to"].(map[string]interface{})
+			if tc.want == nil {
+				if _, present := p["reply_to"]; present {
+					t.Fatalf("reply_to = %v, want absent", p["reply_to"])
+				}
+				if im := toIncomingMessage(ev, selfClient()); im.ReplyTo != nil {
+					t.Fatalf("buffer reply_to = %+v, want nil", im.ReplyTo)
+				}
+				return
+			}
+			if !has || len(got) != len(tc.want) {
+				t.Fatalf("reply_to = %v, want %v", p["reply_to"], tc.want)
+			}
+			for k, v := range tc.want {
+				if got[k] != v {
+					t.Errorf("reply_to.%s = %v, want %v", k, got[k], v)
+				}
+			}
+			im := toIncomingMessage(ev, selfClient())
+			if im.ReplyTo == nil || im.ReplyTo.ID != tc.want["id"] || im.ReplyTo.FromMe != tc.want["from_me"] {
+				t.Fatalf("buffer reply_to = %+v", im.ReplyTo)
+			}
+		})
+	}
+}

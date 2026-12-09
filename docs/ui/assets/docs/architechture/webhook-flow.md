@@ -203,6 +203,21 @@ func verifyWebhook(rawBody []byte, signatureHeader, secret string) bool {
 }
 ```
 
+### `reply_to` on incoming messages
+
+When a message quotes an earlier message, the payload (and the `GET /message/incoming` entry) carries `reply_to`:
+
+```json
+"reply_to": { "id": "3EB0C767D26A1B2E", "sender": "6281200000001@s.whatsapp.net", "from_me": true, "text": "Stoknya ada kak" }
+```
+
+- `id`: the quoted message id. Match it against the `message_id` a send call returned.
+- `sender`: the quoted message's sender as WhatsApp gave it (phone-number or `@lid`), without device part. Omitted when unknown.
+- `from_me`: `true` when this account sent the quoted message (matched against both its phone-number JID and its LID).
+- `text`: first 200 characters of the quoted text or caption; omitted when it has neither.
+
+`reply_to` is absent when nothing is quoted.
+
 ### `addressing_mode` on incoming webhooks
 
 Incoming-message webhooks include an `addressing_mode` field alongside `from`:

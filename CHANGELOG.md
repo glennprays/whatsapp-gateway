@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Versions follow
 ## [Unreleased]
 
 ### Added
+- **`reply_to` on incoming messages**: a message that quotes another carries `reply_to { id, sender, from_me, text }` in webhooks and `GET /message/incoming`. `from_me` matches both the account's phone-number JID and its LID; `text` is capped at 200 characters.
 - **Media result fields**: incoming `media` gains `hosted` (true only when `url` points to the gateway's storage) and `error` (`too_large`, `unsupported_type`, `download_failed`) so consumers no longer guess whether `url` is fetchable.
 - **Check before download**: an incoming file whose declared MIME type is not allowed or whose declared size exceeds `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` is no longer downloaded. The post-download size check stays.
 - **`WEBHOOK_PRIVATE_ALLOWLIST`**: private webhook targets (hostnames matched exactly, CIDRs, IP literals) can be allowed, so the gateway and its consumer can share a Docker network. Default empty keeps today's behavior. Applied at registration, at the direct-delivery pre-check and in the dialer of every webhook sender (including queue delivery, status webhooks and dead-letter replay). Link-local (`169.254.0.0/16`, `fe80::/10`) is blocked for every target; an entry that overlaps it (including `0.0.0.0/0`) or does not parse stops startup. The SSRF restriction itself is now documented.

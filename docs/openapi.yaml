@@ -1376,6 +1376,32 @@ components:
           $ref: '#/components/schemas/IncomingMessageType'
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
+
+    IncomingReplyTo:
+      type: object
+      description: >
+        Present when the message quotes another message (absent when nothing
+        is quoted or the quoted id is empty).
+      required: [id, from_me]
+      properties:
+        id:
+          type: string
+          description: The quoted message id (ContextInfo.StanzaID).
+          example: "3EB0C767D26A1B2E"
+        sender:
+          type: string
+          description: The quoted message's sender as WhatsApp gave it (phone-number or LID JID), without device part.
+          example: "6281200000001@s.whatsapp.net"
+        from_me:
+          type: boolean
+          description: True when the quoted message was sent by this account (phone-number JID or LID).
+          example: true
+        text:
+          type: string
+          description: First 200 characters (runes) of the quoted text or caption; absent when it has neither.
+          example: "Stoknya ada kak, sisa 6 pack"
 
     FromMeWebhookPayload:
       type: object
@@ -1433,6 +1459,8 @@ components:
           example: "Stoknya ada kak, sisa 6 pack"
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
 
     IncomingMessage:
       type: object
@@ -1463,6 +1491,8 @@ components:
           example: "Your verification code is 123456"
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
 
     IncomingMessagesResponse:
       type: object

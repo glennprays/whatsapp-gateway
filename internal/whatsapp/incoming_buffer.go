@@ -24,6 +24,15 @@ type IncomingMessage struct {
 	Type      string         `json:"type"`
 	Text      string         `json:"text,omitempty"`
 	Media     *IncomingMedia `json:"media,omitempty"`
+	ReplyTo   *IncomingReplyTo `json:"reply_to,omitempty"`
+}
+
+// IncomingReplyTo references the message an incoming message quotes.
+type IncomingReplyTo struct {
+	ID     string `json:"id"`
+	Sender string `json:"sender,omitempty"`
+	FromMe bool   `json:"from_me"`
+	Text   string `json:"text,omitempty"`
 }
 
 // IncomingMedia is the metadata-only media descriptor stored in the buffer.
@@ -105,6 +114,7 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "unknown"
 		return m
 	}
+	m.ReplyTo = buildReplyTo(contextInfoOf(evt.Message), client)
 	switch {
 	case evt.Message.Conversation != nil:
 		m.Type = "text"

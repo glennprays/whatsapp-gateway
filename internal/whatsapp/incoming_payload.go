@@ -35,6 +35,84 @@ func IsUserContent(m *proto.Message) bool {
 		m.LocationMessage != nil || m.PollCreationMessage != nil
 }
 
+// contextInfoOf returns the ContextInfo of whichever content carries one.
+func contextInfoOf(m *proto.Message) *proto.ContextInfo {
+	if m == nil {
+		return nil
+	}
+	for _, ci := range []*proto.ContextInfo{
+		m.GetExtendedTextMessage().GetContextInfo(),
+		m.GetImageMessage().GetContextInfo(),
+		m.GetVideoMessage().GetContextInfo(),
+		m.GetAudioMessage().GetContextInfo(),
+		m.GetDocumentMessage().GetContextInfo(),
+		m.GetStickerMessage().GetContextInfo(),
+		m.GetContactMessage().GetContextInfo(),
+		m.GetLocationMessage().GetContextInfo(),
+		m.GetPollCreationMessage().GetContextInfo(),
+	} {
+		if ci != nil {
+			return ci
+		}
+	}
+	return nil
+}
+
+// textOf returns the text or caption of m, "" when it has neither.
+func textOf(m *proto.Message) string {
+	if m == nil {
+		return ""
+	}
+	for _, t := range []string{
+		m.GetConversation(),
+		m.GetExtendedTextMessage().GetText(),
+		m.GetImageMessage().GetCaption(),
+		m.GetVideoMessage().GetCaption(),
+		m.GetDocumentMessage().GetCaption(),
+	} {
+		if t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+const replyTextMaxRunes = 200
+
+// buildReplyTo extracts the quoted-message reference; nil when nothing is
+// quoted. sender is reported as WhatsApp gave it (PN or LID), without device.
+func buildReplyTo(ci *proto.ContextInfo, client *whatsmeow.Client) *IncomingReplyTo {
+	if ci.GetStanzaID() == "" {
+		return nil
+	}
+	r := &IncomingReplyTo{ID: ci.GetStanzaID()}
+	if part := ci.GetParticipant(); part != "" {
+		if jid, err := types.ParseJID(part); err == nil {
+			jid = jid.ToNonAD()
+			r.Sender = jid.String()
+			r.FromMe = isSelfJID(client, jid)
+		}
+	}
+	text := []rune(textOf(ci.GetQuotedMessage()))
+	if len(text) > replyTextMaxRunes {
+		text = text[:replyTextMaxRunes]
+	}
+	r.Text = string(text)
+	return r
+}
+
+// replyToMap renders reply_to for the map-shaped webhook payload.
+func replyToMap(r *IncomingReplyTo) map[string]interface{} {
+	m := map[string]interface{}{"id": r.ID, "from_me": r.FromMe}
+	if r.Sender != "" {
+		m["sender"] = r.Sender
+	}
+	if r.Text != "" {
+		m["text"] = r.Text
+	}
+	return m
+}
+
 // ownAddress returns the account's own phone-number JID for a from-me message.
 // ConvertJIDToNonADLID is not usable here: for an own @lid sender it falls back
 // to the chat JID, which is the other party.
@@ -172,6 +250,10 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 
 	default:
 		payload["type"] = "unknown"
+	}
+
+	if r := buildReplyTo(contextInfoOf(msg.Message), client); r != nil {
+		payload["reply_to"] = replyToMap(r)
 	}
 
 	if mediaInfo != nil {
