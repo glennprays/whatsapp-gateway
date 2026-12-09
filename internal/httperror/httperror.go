@@ -3,8 +3,11 @@ package httperror
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"time"
 
 	errDomain "github.com/glennprays/whatsapp-gateway/domain/error"
+	"github.com/gofiber/fiber/v2"
 )
 
 // APIError is the gateway's uniform error body. The json tags make it serialize
@@ -14,6 +17,9 @@ import (
 type APIError struct {
 	Status  int    `json:"code"`
 	Message string `json:"error"`
+	// RetryAfterSeconds is sent as the Retry-After header (never in the body)
+	// when the error carries a known wait (pacing, read budget).
+	RetryAfterSeconds int `json:"-"`
 }
 
 func FromError(err error) APIError {
@@ -22,6 +28,10 @@ func FromError(err error) APIError {
 
 	if errors.As(err, &svcError) {
 		apiError.Message = svcError.AppError().Error()
+		var ra *errDomain.RetryAfterError
+		if errors.As(svcError.AppError(), &ra) {
+			apiError.RetryAfterSeconds = int(ra.After / time.Second)
+		}
 		svcErr := svcError.ServiceError()
 		switch svcErr {
 		case errDomain.ErrBadRequest:
@@ -51,4 +61,14 @@ func FromError(err error) APIError {
 	}
 
 	return apiError
+}
+
+// Write maps err to the uniform error body, sets Retry-After when the error
+// carries a known wait, and writes the response.
+func Write(c *fiber.Ctx, err error) error {
+	e := FromError(err)
+	if e.RetryAfterSeconds > 0 {
+		c.Set(fiber.HeaderRetryAfter, strconv.Itoa(e.RetryAfterSeconds))
+	}
+	return c.Status(e.Status).JSON(e)
 }

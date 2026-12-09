@@ -87,8 +87,11 @@ func queryWithBudget[T any](
 func (uc *WhatsappMessageUsecase) spendReadBudget(ctx context.Context, phoneNumber string) error {
 	res, err := uc.queryBudget.Allow(ctx, phoneNumber)
 	if err == nil && !res.Allowed {
-		return errDomain.NewError(errDomain.ErrTooManyRequests,
-			fmt.Errorf("read query budget exceeded; retry after %ds", int(res.RetryAfter.Seconds())+1))
+		secs := int(res.RetryAfter.Seconds()) + 1
+		return errDomain.NewError(errDomain.ErrTooManyRequests, &errDomain.RetryAfterError{
+			Msg:   fmt.Sprintf("read query budget exceeded; retry after %ds", secs),
+			After: time.Duration(secs) * time.Second,
+		})
 	}
 	return nil
 }

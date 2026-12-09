@@ -200,8 +200,11 @@ func (uc *WhatsappMessageUsecase) pace(ctx context.Context, phone, recipient str
 	}
 	var rl *ratelimiter.RateLimitError
 	if errors.As(err, &rl) {
-		return errDomain.NewError(errDomain.ErrTooManyRequests,
-			fmt.Errorf("rate limited; retry after %ds", int(rl.RetryAfter.Seconds())+1))
+		secs := int(rl.RetryAfter.Seconds()) + 1
+		return errDomain.NewError(errDomain.ErrTooManyRequests, &errDomain.RetryAfterError{
+			Msg:   fmt.Sprintf("rate limited; retry after %ds", secs),
+			After: time.Duration(secs) * time.Second,
+		})
 	}
 	return errDomain.NewError(errDomain.ErrInternalFailure, err)
 }

@@ -403,6 +403,8 @@ Full reference mirroring `config/config.go`. Defaults come from struct tag defau
 | `OUTBOUND_PACE_PER_RECIPIENT_WINDOW_SECONDS` | `60` | Per-recipient cap window |
 | `OUTBOUND_PACE_BAN_DEFAULT_HOLD_SECONDS` | `3600` | Fallback ban hold when a temporary ban carries no explicit `ban_expires_at` |
 
+A `429` from the outbound pacer (account bucket, per-recipient cap, ban gate) or from the per-account read budget carries `Retry-After: <seconds>`, equal to the number in the error message (`rate limited; retry after Ns`). The reach-out time lock and WhatsApp IQ 419/429 have no known duration and send no `Retry-After`.
+
 ### Uploads
 
 | Variable | Default | Description |

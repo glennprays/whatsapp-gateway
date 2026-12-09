@@ -2,6 +2,9 @@ package whatsapp_usecase
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	errDomain "github.com/glennprays/whatsapp-gateway/domain/error"
@@ -35,4 +38,17 @@ func TestPaceMapsRateLimitTo429(t *testing.T) {
 	// Burst exhausted; reject mode returns immediately.
 	err := uc.pace(ctx, "p1", "r2", 1)
 	assertServiceErr(t, err, errDomain.ErrTooManyRequests)
+
+	// Body text unchanged; the wait is recoverable for the Retry-After header.
+	var de errDomain.Error
+	if !errors.As(err, &de) || !strings.HasPrefix(de.AppError().Error(), "rate limited; retry after ") {
+		t.Fatalf("message = %v", err)
+	}
+	var ra *errDomain.RetryAfterError
+	if !errors.As(de.AppError(), &ra) || ra.After <= 0 {
+		t.Fatalf("RetryAfterError missing or non-positive: %v", de.AppError())
+	}
+	if want := fmt.Sprintf("rate limited; retry after %ds", int(ra.After.Seconds())); ra.Error() != want {
+		t.Fatalf("message %q disagrees with After %v", ra.Error(), ra.After)
+	}
 }

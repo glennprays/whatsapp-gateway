@@ -41,8 +41,7 @@ func (h *WhatsappAuthHandler) LoginQRCode(c *fiber.Ctx) error {
 	// Call usecase
 	response, err := h.whatsappAuthUsecase.LoginQRCode(ctx, traceID, phoneNumber, format)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	// Format response based on format parameter
@@ -119,8 +118,7 @@ func (h *WhatsappAuthHandler) LoginPairCode(c *fiber.Ctx) error {
 	// Call usecase
 	response, err := h.whatsappAuthUsecase.LoginPairCode(ctx, traceID, phoneNumber)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(http.StatusOK).JSON(fiber.Map{
@@ -140,8 +138,7 @@ func (h *WhatsappAuthHandler) GetLoginStatus(c *fiber.Ctx) error {
 	// Call usecase
 	status, err := h.whatsappAuthUsecase.GetLoginStatus(c.Context(), traceID, phoneNumber)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	// "authenticated" is a deprecated alias kept for back-compat; it reports the
@@ -169,8 +166,7 @@ func (h *WhatsappAuthHandler) Logout(c *fiber.Ctx) error {
 	// Call usecase
 	err := h.whatsappAuthUsecase.Logout(c.Context(), traceID, phoneNumber)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(http.StatusOK).JSON(fiber.Map{
@@ -189,8 +185,7 @@ func (h *WhatsappAuthHandler) Reconnect(c *fiber.Ctx) error {
 	// Call usecase
 	err := h.whatsappAuthUsecase.Reconnect(c.Context(), traceID, phoneNumber)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(http.StatusOK).JSON(fiber.Map{

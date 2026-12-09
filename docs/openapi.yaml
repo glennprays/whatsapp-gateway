@@ -1615,6 +1615,16 @@ components:
         plane is unregistered and returns 404 (never a 401 that would confirm it
         exists). Compared in constant time.
 
+  headers:
+    RetryAfter:
+      description: >
+        Seconds to wait before retrying; equal to the number in the error
+        message. Set on pacing (account bucket, per-recipient cap, ban gate)
+        and read-budget rejections. Not set on 429s without a known duration
+        (reach-out time lock, WhatsApp IQ 419/429).
+      schema:
+        type: integer
+        example: 3
   responses:
     BadRequest:
       description: Invalid request syntax or parameters.
@@ -1634,9 +1644,7 @@ components:
         is exceeded (or in reject mode, immediately).
       headers:
         Retry-After:
-          description: Seconds to wait before retrying.
-          schema:
-            type: integer
+          $ref: '#/components/headers/RetryAfter'
       content:
         application/json:
           schema:
@@ -1909,6 +1917,9 @@ paths:
                 $ref: '#/components/schemas/GroupListResponse'
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -1942,6 +1953,9 @@ paths:
           description: Group management disabled.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/info:
@@ -1977,6 +1991,9 @@ paths:
           description: The group does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/leave:
@@ -2002,6 +2019,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/participants:
@@ -2037,6 +2057,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget or server rate limit exhausted.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/settings:
@@ -2222,6 +2245,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/invite/reset:
@@ -2253,6 +2279,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/invite/info:
@@ -2287,6 +2316,9 @@ paths:
           description: The invite link has been revoked — request a fresh link.
         '429':
           description: Read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/join:
@@ -2354,6 +2386,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -2419,6 +2454,9 @@ paths:
           description: The community does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -2515,6 +2553,9 @@ paths:
           description: The community does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /contact/info:
@@ -2554,6 +2595,9 @@ paths:
           description: chat is missing or resolves to a group (use group/info).
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /contact/avatar:
@@ -2613,6 +2657,9 @@ paths:
           description: The target has no profile picture set.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /message/read:
@@ -2638,6 +2685,9 @@ paths:
           description: Missing message_ids, or a group chat without sender.
         '429':
           description: Action rate limit exceeded; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /chat/presence:
@@ -2664,6 +2714,9 @@ paths:
           description: Invalid or missing state.
         '429':
           description: Action rate limit exceeded; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /session/reconnect:

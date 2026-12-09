@@ -38,8 +38,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 	// Call usecase
 	response, err := h.authUsecase.Register(traceID, req)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(http.StatusCreated).JSON(response)

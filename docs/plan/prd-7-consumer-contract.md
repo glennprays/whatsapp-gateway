@@ -12,7 +12,7 @@
 | WAGA-3 | `reply_to` quoted context on incoming messages | S | none | yes | ☑ |
 | WAGA-7 | Inbound parse gaps: `reaction`, `revoke`, `edit`, drop protocol traffic, `raw_type` | M | none | new | ☑ |
 | WAGA-5 | `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` | S | none | yes | ☑ |
-| WAGA-6 | `Retry-After` on pacing and read-budget 429s | S | none | new | ☐ |
+| WAGA-6 | `Retry-After` on pacing and read-budget 429s | S | none | new | ☑ |
 | WAGA-0 | `GET /meta` capability discovery | S | none | new | ☐ |
 
 Status legend as in [`README.md`](./README.md). "Agreed" says whether the owner already approved the change in the Parley design session. "New" items came out of reading the source afterwards and need a yes or no in "Decisions for Review".
