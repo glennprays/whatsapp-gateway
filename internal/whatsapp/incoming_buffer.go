@@ -118,7 +118,7 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "image"
 		m.Media = &IncomingMedia{
 			Type:     "image",
-			MimeType: evt.Message.ImageMessage.GetMimetype(),
+			MimeType: normalizeMIME(evt.Message.ImageMessage.GetMimetype()),
 			Size:     evt.Message.ImageMessage.GetFileLength(),
 			Caption:  evt.Message.ImageMessage.GetCaption(),
 		}
@@ -126,7 +126,7 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "video"
 		m.Media = &IncomingMedia{
 			Type:     "video",
-			MimeType: evt.Message.VideoMessage.GetMimetype(),
+			MimeType: normalizeMIME(evt.Message.VideoMessage.GetMimetype()),
 			Size:     evt.Message.VideoMessage.GetFileLength(),
 			Caption:  evt.Message.VideoMessage.GetCaption(),
 		}
@@ -134,14 +134,14 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "audio"
 		m.Media = &IncomingMedia{
 			Type:     "audio",
-			MimeType: evt.Message.AudioMessage.GetMimetype(),
+			MimeType: normalizeMIME(evt.Message.AudioMessage.GetMimetype()),
 			Size:     evt.Message.AudioMessage.GetFileLength(),
 		}
 	case evt.Message.DocumentMessage != nil:
 		m.Type = "document"
 		m.Media = &IncomingMedia{
 			Type:     "document",
-			MimeType: evt.Message.DocumentMessage.GetMimetype(),
+			MimeType: normalizeMIME(evt.Message.DocumentMessage.GetMimetype()),
 			Size:     evt.Message.DocumentMessage.GetFileLength(),
 			FileName: evt.Message.DocumentMessage.GetFileName(),
 		}
@@ -149,7 +149,7 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "sticker"
 		m.Media = &IncomingMedia{
 			Type:     "sticker",
-			MimeType: evt.Message.StickerMessage.GetMimetype(),
+			MimeType: normalizeMIME(evt.Message.StickerMessage.GetMimetype()),
 		}
 	case evt.Message.ContactMessage != nil:
 		m.Type = "contact"

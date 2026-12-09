@@ -1298,16 +1298,29 @@ components:
           $ref: '#/components/schemas/IncomingMessageType'
         url:
           type: string
-          description: The URL to access the media content. When WEBHOOK_MEDIA_DOWNLOAD_ENABLED=true, this is a presigned S3 URL (24h expiry) or public local URL. When false, this is the original WhatsApp URL.
+          description: >
+            Not always present. When `hosted` is true: the gateway's storage
+            URL (presigned S3 URL, 24h expiry, or public local URL). When
+            `hosted` is false: WhatsApp's encrypted URL if
+            WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL=true (default), absent
+            otherwise. Never present on message.from_me.
           example: "https://example.com/media/msg_0987654321"
+        hosted:
+          type: boolean
+          description: True only when the bytes were downloaded and stored and `url` points to the gateway's storage.
+          example: true
+        error:
+          type: string
+          enum: [too_large, unsupported_type, download_failed]
+          description: Present only when `hosted` is false and a download was attempted.
         mime_type:
           type: string
-          description: The MIME type of the media content.
+          description: The MIME type, normalized (lower case, parameters cut; `audio/ogg; codecs=opus` is `audio/ogg`).
           example: "image/jpeg"
-        filename:
+        file_name:
           type: string
-          description: The original filename of the media content.
-          example: "photo.jpg"
+          description: The original file name (documents).
+          example: "invoice.pdf"
         caption:
           type: string
           description: The caption associated with the media, if any.

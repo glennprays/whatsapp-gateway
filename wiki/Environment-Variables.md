@@ -422,6 +422,22 @@ Operators replay dead letters through the admin plane: `GET /admin/webhook-dlq?l
 
 ---
 
+### Incoming Media Result
+
+Every incoming `media` object states its outcome: `hosted` is `true` only when the bytes were downloaded and stored and `url` points to the gateway's storage; otherwise `false`. When a download was attempted and failed, `error` is `too_large`, `unsupported_type` or `download_failed`. `mime_type` is normalized (lower case, parameters cut), so a voice note (`audio/ogg; codecs=opus`) is re-hosted as `audio/ogg`. Declared type and size are checked before downloading; the size is re-checked after download because it is sender-controlled.
+
+#### `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL`
+- **Description**: When media is not hosted, keep WhatsApp's raw (encrypted, short-lived) URL in `media.url`. `false` omits `media.url` for unhosted media. Before 0.17.0 this key was read by no code and the fallback always happened.
+- **Type**: Boolean
+- **Default**: `true`
+
+#### `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES`
+- **Description**: Maximum incoming media size to re-host. A file whose declared size exceeds it is not downloaded (`error: too_large`).
+- **Type**: Integer (bytes)
+- **Default**: `10485760`
+
+---
+
 ### Private Webhook Targets
 
 Webhook URLs are checked against an SSRF guard: a target whose host resolves to a private address (loopback `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `0.0.0.0/8`, IPv6 unique-local and loopback) is refused at registration (`POST /webhook` returns 400) and again at delivery, where the address that is actually dialed is checked after DNS resolution. Redirects are never followed.

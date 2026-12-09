@@ -2,6 +2,7 @@ package whatsapp
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	domainQueue "github.com/glennprays/whatsapp-gateway/domain/queue"
@@ -89,6 +90,7 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 		// Own media is never downloaded: the owner already has the file.
 		mediaDownloader = nil
 	}
+	fallback := fallbackEnabled(mediaDownloader)
 
 	// Extract message content based on type
 	if msg.Message == nil {
@@ -111,31 +113,31 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 		payload["type"] = "image"
 		whatsappURL := msg.Message.ImageMessage.GetURL()
 		storageURL, err := downloadMedia(mediaDownloader, traceID, phoneNumber, msg.Message.ImageMessage, "image", mediaTimeout)
-		mediaInfo = buildImageMediaInfo(msg.Message.ImageMessage, storageURL, whatsappURL, err)
+		mediaInfo = buildImageMediaInfo(msg.Message.ImageMessage, storageURL, whatsappURL, err, fallback)
 
 	case msg.Message.VideoMessage != nil:
 		payload["type"] = "video"
 		whatsappURL := msg.Message.VideoMessage.GetURL()
 		storageURL, err := downloadMedia(mediaDownloader, traceID, phoneNumber, msg.Message.VideoMessage, "video", mediaTimeout)
-		mediaInfo = buildVideoMediaInfo(msg.Message.VideoMessage, storageURL, whatsappURL, err)
+		mediaInfo = buildVideoMediaInfo(msg.Message.VideoMessage, storageURL, whatsappURL, err, fallback)
 
 	case msg.Message.AudioMessage != nil:
 		payload["type"] = "audio"
 		whatsappURL := msg.Message.AudioMessage.GetURL()
 		storageURL, err := downloadMedia(mediaDownloader, traceID, phoneNumber, msg.Message.AudioMessage, "audio", mediaTimeout)
-		mediaInfo = buildAudioMediaInfo(msg.Message.AudioMessage, storageURL, whatsappURL, err)
+		mediaInfo = buildAudioMediaInfo(msg.Message.AudioMessage, storageURL, whatsappURL, err, fallback)
 
 	case msg.Message.DocumentMessage != nil:
 		payload["type"] = "document"
 		whatsappURL := msg.Message.DocumentMessage.GetURL()
 		storageURL, err := downloadMedia(mediaDownloader, traceID, phoneNumber, msg.Message.DocumentMessage, "document", mediaTimeout)
-		mediaInfo = buildDocumentMediaInfo(msg.Message.DocumentMessage, storageURL, whatsappURL, err)
+		mediaInfo = buildDocumentMediaInfo(msg.Message.DocumentMessage, storageURL, whatsappURL, err, fallback)
 
 	case msg.Message.StickerMessage != nil:
 		payload["type"] = "sticker"
 		whatsappURL := msg.Message.StickerMessage.GetURL()
 		storageURL, err := downloadMedia(mediaDownloader, traceID, phoneNumber, msg.Message.StickerMessage, "sticker", mediaTimeout)
-		mediaInfo = buildStickerMediaInfo(msg.Message.StickerMessage, storageURL, whatsappURL, err)
+		mediaInfo = buildStickerMediaInfo(msg.Message.StickerMessage, storageURL, whatsappURL, err, fallback)
 
 	case msg.Message.ContactMessage != nil:
 		payload["type"] = "contact"
@@ -208,29 +210,63 @@ func downloadMedia(
 	)
 }
 
+// whatsAppURLFallbacker is implemented by downloaders that carry the
+// WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL setting.
+type whatsAppURLFallbacker interface {
+	FallbackToWhatsAppURL() bool
+}
+
+// fallbackEnabled reports whether unhosted media keeps the WhatsApp URL.
+// Downloaders without the setting (nil, test fakes) keep the historical true.
+func fallbackEnabled(d MediaDownloader) bool {
+	if f, ok := d.(whatsAppURLFallbacker); ok {
+		return f.FallbackToWhatsAppURL()
+	}
+	return true
+}
+
+// applyMediaResult sets hosted, error and url from the download outcome.
+// hosted is true only when the bytes were stored and url points to storage.
+// error is set only when a download was attempted and failed. The WhatsApp
+// URL is used only when the fallback is enabled.
+func applyMediaResult(info map[string]interface{}, storageURL, whatsappURL string, err error, fallback bool) {
+	hosted := err == nil && storageURL != ""
+	info["hosted"] = hosted
+	if hosted {
+		info["url"] = storageURL
+		return
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrMediaTooLarge):
+			info["error"] = "too_large"
+		case errors.Is(err, ErrMediaUnsupportedType):
+			info["error"] = "unsupported_type"
+		default:
+			info["error"] = "download_failed"
+		}
+	}
+	if fallback {
+		info["url"] = whatsappURL
+	}
+}
+
 func buildImageMediaInfo(
 	imgMsg *proto.ImageMessage,
 	storageURL string,
 	whatsappURL string,
 	storageErr error,
+	fallback bool,
 ) map[string]interface{} {
 	mediaInfo := map[string]interface{}{
 		"type":      "image",
-		"mime_type": imgMsg.GetMimetype(),
+		"mime_type": normalizeMIME(imgMsg.GetMimetype()),
 		"size":      imgMsg.GetFileLength(),
 	}
-
-	// Handle URL based on storage result
-	if storageErr == nil && storageURL != "" {
-		mediaInfo["url"] = storageURL
-	} else {
-		mediaInfo["url"] = whatsappURL
-	}
-
+	applyMediaResult(mediaInfo, storageURL, whatsappURL, storageErr, fallback)
 	if caption := imgMsg.GetCaption(); caption != "" {
 		mediaInfo["caption"] = caption
 	}
-
 	return mediaInfo
 }
 
@@ -239,23 +275,17 @@ func buildVideoMediaInfo(
 	storageURL string,
 	whatsappURL string,
 	storageErr error,
+	fallback bool,
 ) map[string]interface{} {
 	mediaInfo := map[string]interface{}{
 		"type":      "video",
-		"mime_type": vidMsg.GetMimetype(),
+		"mime_type": normalizeMIME(vidMsg.GetMimetype()),
 		"size":      vidMsg.GetFileLength(),
 	}
-
-	if storageErr == nil && storageURL != "" {
-		mediaInfo["url"] = storageURL
-	} else {
-		mediaInfo["url"] = whatsappURL
-	}
-
+	applyMediaResult(mediaInfo, storageURL, whatsappURL, storageErr, fallback)
 	if caption := vidMsg.GetCaption(); caption != "" {
 		mediaInfo["caption"] = caption
 	}
-
 	return mediaInfo
 }
 
@@ -264,19 +294,14 @@ func buildAudioMediaInfo(
 	storageURL string,
 	whatsappURL string,
 	storageErr error,
+	fallback bool,
 ) map[string]interface{} {
 	mediaInfo := map[string]interface{}{
 		"type":      "audio",
-		"mime_type": audioMsg.GetMimetype(),
+		"mime_type": normalizeMIME(audioMsg.GetMimetype()),
 		"size":      audioMsg.GetFileLength(),
 	}
-
-	if storageErr == nil && storageURL != "" {
-		mediaInfo["url"] = storageURL
-	} else {
-		mediaInfo["url"] = whatsappURL
-	}
-
+	applyMediaResult(mediaInfo, storageURL, whatsappURL, storageErr, fallback)
 	return mediaInfo
 }
 
@@ -285,20 +310,15 @@ func buildDocumentMediaInfo(
 	storageURL string,
 	whatsappURL string,
 	storageErr error,
+	fallback bool,
 ) map[string]interface{} {
 	mediaInfo := map[string]interface{}{
 		"type":      "document",
 		"file_name": docMsg.GetFileName(),
-		"mime_type": docMsg.GetMimetype(),
+		"mime_type": normalizeMIME(docMsg.GetMimetype()),
 		"size":      docMsg.GetFileLength(),
 	}
-
-	if storageErr == nil && storageURL != "" {
-		mediaInfo["url"] = storageURL
-	} else {
-		mediaInfo["url"] = whatsappURL
-	}
-
+	applyMediaResult(mediaInfo, storageURL, whatsappURL, storageErr, fallback)
 	return mediaInfo
 }
 
@@ -307,20 +327,14 @@ func buildStickerMediaInfo(
 	storageURL string,
 	whatsappURL string,
 	storageErr error,
+	fallback bool,
 ) map[string]interface{} {
 	mediaInfo := map[string]interface{}{
 		"type": "sticker",
 	}
-
 	if stickerMsg.Mimetype != nil {
-		mediaInfo["mime_type"] = *stickerMsg.Mimetype
+		mediaInfo["mime_type"] = normalizeMIME(*stickerMsg.Mimetype)
 	}
-
-	if storageErr == nil && storageURL != "" {
-		mediaInfo["url"] = storageURL
-	} else {
-		mediaInfo["url"] = whatsappURL
-	}
-
+	applyMediaResult(mediaInfo, storageURL, whatsappURL, storageErr, fallback)
 	return mediaInfo
 }

@@ -3,6 +3,7 @@ package whatsapp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +147,9 @@ func TestBuildWebhookPayloadMediaFailureFields(t *testing.T) {
 	}
 	if media["url"] != "https://mmg.example/img.jpeg" {
 		t.Fatalf("fallback url = %v", media["url"])
+	}
+	if media["hosted"] != false || media["error"] != "download_failed" {
+		t.Fatalf("hosted/error = %v/%v, want false/download_failed", media["hosted"], media["error"])
 	}
 }
 
@@ -332,3 +336,75 @@ func TestIsUserContent(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildMediaInfoHostedAndError(t *testing.T) {
+	const wa = "https://mmg.example/enc"
+	cases := []struct {
+		name       string
+		storage    string
+		err        error
+		wantHosted bool
+		wantError  string
+	}{
+		{"success", "https://storage.example/m", nil, true, ""},
+		{"too large", "", ErrMediaTooLarge, false, "too_large"},
+		{"unsupported", "", ErrMediaUnsupportedType, false, "unsupported_type"},
+		{"generic", "", errors.New("boom"), false, "download_failed"},
+		{"downloads disabled", "", nil, false, ""},
+	}
+	for _, tc := range cases {
+		for _, fallback := range []bool{true, false} {
+			info := buildImageMediaInfo(&proto.ImageMessage{Mimetype: new("Image/JPEG")}, tc.storage, wa, tc.err, fallback)
+			if info["hosted"] != tc.wantHosted {
+				t.Errorf("%s/fallback=%v: hosted = %v", tc.name, fallback, info["hosted"])
+			}
+			gotErr, hasErr := info["error"]
+			if tc.wantError == "" && hasErr || tc.wantError != "" && gotErr != tc.wantError {
+				t.Errorf("%s/fallback=%v: error = %v, want %q", tc.name, fallback, gotErr, tc.wantError)
+			}
+			url, hasURL := info["url"]
+			switch {
+			case tc.wantHosted && url != tc.storage:
+				t.Errorf("%s: url = %v, want storage", tc.name, url)
+			case !tc.wantHosted && fallback && url != wa:
+				t.Errorf("%s/fallback: url = %v, want WhatsApp URL", tc.name, url)
+			case !tc.wantHosted && !fallback && hasURL:
+				t.Errorf("%s/no fallback: url present: %v", tc.name, url)
+			}
+			if info["mime_type"] != "image/jpeg" {
+				t.Errorf("mime_type = %v, want normalized", info["mime_type"])
+			}
+		}
+	}
+}
+
+func TestBuildWebhookPayloadHonorsFallbackFlag(t *testing.T) {
+	msg := &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Sender: types.NewJID("6281", types.DefaultUserServer),
+				Chat:   types.NewJID("6282", types.DefaultUserServer),
+			},
+			ID: "id-fb",
+		},
+		Message: &proto.Message{AudioMessage: &proto.AudioMessage{
+			URL: new("https://mmg.example/a"), Mimetype: new("audio/ogg; codecs=opus"),
+		}},
+	}
+	d := &failingNoFallback{}
+	p := BuildWebhookPayload(msg, d, "t", "6282", nil, time.Second)
+	media := p["media"].(map[string]interface{})
+	if _, has := media["url"]; has {
+		t.Fatalf("url present with fallback off: %v", media["url"])
+	}
+	if media["mime_type"] != "audio/ogg" || media["hosted"] != false || media["error"] != "download_failed" {
+		t.Fatalf("media = %v", media)
+	}
+}
+
+type failingNoFallback struct{}
+
+func (failingNoFallback) DownloadAndStoreMedia(ctx context.Context, traceID, phoneNumber string, media DownloadableMessage, mediaType string) (string, error) {
+	return "", errors.New("cdn down")
+}
+func (failingNoFallback) FallbackToWhatsAppURL() bool { return false }

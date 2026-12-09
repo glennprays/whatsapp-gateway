@@ -66,7 +66,9 @@ When media download is enabled, the gateway automatically:
 
 1. Downloads incoming media (images, videos, audio, documents, stickers) from WhatsApp
 2. Stores the media in the configured storage provider (S3 or local filesystem)
-3. Includes a `media` object in the webhook payload with a `url` pointing to the stored media
+3. Includes a `media` object in the webhook payload with `hosted: true` and a `url` pointing to the stored media
+
+The declared MIME type and size are checked first: an unsupported type or a declared size above `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` is not downloaded. `mime_type` is normalized (`audio/ogg; codecs=opus` becomes `audio/ogg`, so voice notes are re-hosted). When the media is not hosted, `hosted` is `false`, `error` says why (`too_large`, `unsupported_type`, `download_failed`), and `url` is WhatsApp's encrypted URL only when `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL=true` (the default).
 
 **Example media payload:**
 ```json
@@ -75,6 +77,7 @@ When media download is enabled, the gateway automatically:
     "type": "image",
     "mime_type": "image/jpeg",
     "size": 16026,
+    "hosted": true,
     "url": "https://s3.amazonaws.com/bucket/media/msg_abc123",
     "caption": "Check this out!"
   }
@@ -92,7 +95,7 @@ When media download is enabled, the gateway automatically:
 When media download is disabled, the gateway:
 
 1. Does NOT download incoming media from WhatsApp
-2. Still includes a `media` object for media messages (image/video/audio/document/sticker), with `mime_type`, `size`, and a `url` pointing to WhatsApp's temporary, unauthenticated URL instead of a stored URL
+2. Still includes a `media` object for media messages (image/video/audio/document/sticker), with `mime_type`, `size`, `hosted: false` (no `error`), and, when `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL=true`, a `url` pointing to WhatsApp's temporary, encrypted URL instead of a stored URL
 3. Does not persist or re-host the media: the media object is still present, only its `url` differs
 
 **Example text message payload:**

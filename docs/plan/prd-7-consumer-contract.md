@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | WAGA-2 | `message.from_me` event (messages sent from the phone or WhatsApp Web) | M | none | yes | ☑ |
 | WAGA-1 | `WEBHOOK_PRIVATE_ALLOWLIST` for private webhook targets | M | none | yes | ☑ |
-| WAGA-4 | Media: MIME normalization, `hosted` and `error`, honor the fallback key, check before download | M | none | yes (a, b), new (c, d) | ☐ |
+| WAGA-4 | Media: MIME normalization, `hosted` and `error`, honor the fallback key, check before download | M | none | yes (a, b), new (c, d) | ☑ |
 | WAGA-3 | `reply_to` quoted context on incoming messages | S | none | yes | ☐ |
 | WAGA-7 | Inbound parse gaps: `reaction`, `revoke`, `edit`, drop protocol traffic, `raw_type` | M | none | new | ☐ |
 | WAGA-5 | `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` | S | none | yes | ☐ |
