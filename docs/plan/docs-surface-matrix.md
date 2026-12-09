@@ -26,6 +26,7 @@
 | **PRD 2 Two-Way** | `/message/read`, `/chat/presence`; `reply_to`+`mentions` on sends | two-way family | CHAT_PRESENCE_AUTO_PAUSE_SECONDS | new "Two-Way" page; feature-matrix | read-receipt privacy + played-leak note | ✓ | Wave 4 | ✓ (mark-read/typing, interim-pace note) |
 | **PRD 3 Group/Community** | ~19 group/community paths + schemas; 403/410/422 | group family | GROUP_* ×4 | new "Groups & Community" page; feature-matrix | bulk-add/mass-join gates | ✓ | Waves 5–7 | ❌ mutations excluded (state exclusion) |
 | **PRD 4 Ops** | `/admin/sessions`, `/health/live|ready`, `Idempotency-Key`/`Idempotent-Replay` headers; `/metrics` (note root path) | admin-plane note | ADMIN_API_SECRET, METRICS_ENABLED, IDEMPOTENCY_* ×2, SHUTDOWN_CLIENT_DISCONNECT_TIMEOUT_SECONDS, WEBHOOK_MAX_RETRIES, WEBHOOK_RETRY_BACKOFF_SECONDS | new "Operations & Metrics" page; installation/production-deployment (probes, scrape); reverse-proxy-setup (root paths) | admin-404 plane; idempotency enqueued-once | ✓ | Wave 6 (admin module) | ❌ admin excluded |
+| **PRD 7 Consumer contract** | events enum + from-me payload; `IncomingMessageMediaInfo` (`hosted`, `error`); `IncomingWebhookPayload` (`reply_to`, `reaction`, `target_id`, `raw_type`, new `type` values); signature headers; `Retry-After`; `/meta` | event list with opt-in rule, payload fields, V2 verification, add `session.reachout_timelocked` | WEBHOOK_PRIVATE_ALLOWLIST; fallback key now effective | webhook-flow, environment-variables, storage-configuration, docker-deployment, important-security-consideration, feature-matrix, landing event chips | SSRF restriction + allowlist, V2 signature and replay window | ✓ | trails (PRD 5) | no change |
 
 ## Master new-env-key list (single source for wiki + .env.example + CLAUDE.md + config.go)
 
@@ -49,6 +50,7 @@
 | `SHUTDOWN_CLIENT_DISCONNECT_TIMEOUT_SECONDS` | `10` | 4 |
 | `WEBHOOK_MAX_RETRIES` | `3` | 4 |
 | `WEBHOOK_RETRY_BACKOFF_SECONDS` | `2` | 4 |
+| `WEBHOOK_PRIVATE_ALLOWLIST` | `""` | 7 |
 
 ## Recommended CI guard (cheap drift catch)
 A ~30-line test that walks registered Fiber routes and asserts each path appears in `docs/openapi.yaml`. Catches the "route exists but spec doesn't" drift for all ~35 new endpoints — the highest-leverage doc-quality investment given there is no codegen.

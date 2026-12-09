@@ -216,3 +216,8 @@ func RunWebhookDeadLettersMigrationsForTest(db *sql.DB) error {
 func (ws *WebhookSender) SetTestHTTPClient(c *http.Client) {
 	ws.httpClient = c
 }
+
+// SetTestClock fixes the clock used for X-Webhook-Timestamp. Test-only.
+func (ws *WebhookSender) SetTestClock(f func() time.Time) {
+	ws.now = f
+}

@@ -224,11 +224,13 @@ app.post('/webhook', (req, res) => {
 The gateway delivers webhooks to your registered subscriptions. Each account can
 register **multiple** subscription URLs, each with an optional per-subscription
 **event filter** (`POST /webhook` with `events: [...]`). Omit or leave `events`
-empty to receive **all** events (the legacy single-URL behavior). An unknown
-event name is rejected with `400`.
+empty to receive **all** events (the legacy single-URL behavior), except the
+opt-in event `message.from_me`, which a subscription receives only when its
+`events` list names it. An unknown event name is rejected with `400`.
 
 Event catalog:
 - `message.incoming` - Incoming message received
+- `message.from_me` - **Opt-in.** A message the account owner sent from the phone or another linked device (user content only: text, media, contact, location, poll). Fields as `message.incoming` plus `from_me: true`, `to`, `to_addressing_mode` (one-to-one chats only); `from` is the account's own number. Media is never downloaded (`media.hosted: false`, no `media.url`). API sends are not echoed; not written to `/message/incoming`
 - `message.queued` - Message queued for sending
 - `message.sent` - Message successfully sent
 - `message.failed` - Message failed to send
@@ -238,6 +240,7 @@ Event catalog:
 - `session.connected` - Session connected to WhatsApp
 - `session.disconnected` - Session disconnected (fires on every reconnect cycle)
 - `session.replaced` - Socket taken over by another client with the same session
+- `session.reachout_timelocked` - WhatsApp restricted cold outreach (the session stays healthy)
 
 All webhooks share a flat envelope (`event`, `phone_number`, `jid`, `timestamp`)
 with per-event fields at the top level. `session.*` are NOT gated by
@@ -249,13 +252,25 @@ Managing subscriptions:
 - `DELETE /webhook` — no body deletes **all** subscriptions; body `{ "url": "..." }` deletes just that one.
 
 Filtering is per-subscription: a subscription with an empty filter receives every
-event; the `WEBHOOK_STATUS_EVENTS` global list is **deprecated** and superseded
+event except `message.from_me`; the `WEBHOOK_STATUS_EVENTS` global list is **deprecated** and superseded
 by it. `WEBHOOK_STATUS_EVENTS_ENABLED` remains the master kill-switch for the
 `message.queued/sent/failed` status family.
+
+Incoming messages that quote another message carry `reply_to: { id, sender?, from_me, text? }` (webhook and `GET /message/incoming`): `id` is the quoted message id, `from_me` is true when this account sent it, `text` is the first 200 characters of the quoted text or caption.
+
+Incoming `type` values beyond content: `reaction` (`reaction: { emoji, target_id, target_from_me }`, empty `emoji` = removed), `revoke` (`target_id`), `edit` (`target_id`, `text` when textual), `unknown` (+ `raw_type`, the protobuf field name). Protocol traffic (disappearing-mode toggles, key shares, history sync) produces no webhook and no buffer entry.
 
 Incoming-message webhooks include an `addressing_mode` field:
 - `"pn"` - `from` is a callable `@s.whatsapp.net` phone number
 - `"lid"` - the sender could only be resolved to an opaque `@lid` (e.g. a group LID-only participant); do not treat `from` as dialable
+
+### Webhook signatures
+
+Each delivery carries `X-Webhook-Signature: sha256=HMAC(secret, body)` (unchanged) plus `X-Webhook-Timestamp: <unix seconds>` and `X-Webhook-Signature-V2: sha256=HMAC(secret, "<timestamp>." + body)`. Verify V2 in constant time and reject timestamps more than 300 s from your clock (replay protection). The timestamp is fresh per attempt, including retries and dead-letter replays.
+
+### Webhook targets
+
+Webhook URLs resolving to private addresses (loopback, RFC 1918, unique-local) are refused at `POST /webhook` (400) and at delivery (dialed address re-checked; redirects not followed). To deliver inside a private network (e.g. a Docker network), set `WEBHOOK_PRIVATE_ALLOWLIST` to the service name or CIDR. Link-local (`169.254.0.0/16`, `fe80::/10`) is never allowed.
 
 ## Recipient Address Format
 
@@ -286,6 +301,7 @@ For complete API documentation, including all endpoints, request/response schema
 | Community (reads) | `GET /community/subgroups?chat=<@g.us>` (list linked sub-groups; empty list if none, not an error), `GET /community/participants?chat=<@g.us>` (all participants across linked groups; primary JID only) — server reads, cached + budgeted; a non-community group returns 400/403/404 |
 | Community (mutations) | `POST /community/subgroups` (link a sub-group under a parent community; body `{chat, child_jid}`), `DELETE /community/subgroups?chat=&child=` (unlink) — gated by `GROUP_MANAGEMENT_ENABLED` (404 when off) |
 | Health | `GET /health`, `GET /health/live`, `GET /health/ready` |
+| Meta | `GET /meta` (JWT): `{ name, version, features[] }`; features `event.message.from_me`, `incoming.reply_to`, `media.hosted`, `incoming.kinds`, `webhook.signature_v2`, `send.retry_after`, and `webhook.private_allowlist` when the allowlist is set. Stable identifiers |
 | Admin (ROOT path, operator-only) | `GET /admin/sessions` (per-instance session inventory: honest `connected`/`disconnected`/`never_paired`/`logged_out`/`banned` states merged from live clients + device store + persisted status; masked phones + `instance` hostname), `GET /admin/sessions/{phone}` (one account or 404) |
 | Metrics (ROOT path, operator-only) | `GET /metrics` (hand-rolled Prometheus text; `whatsapp_gateway_messages_total`, `whatsapp_gateway_webhook_deliveries_total`, `whatsapp_gateway_sessions{state}`) |
 
@@ -388,6 +404,8 @@ Full reference mirroring `config/config.go`. Defaults come from struct tag defau
 | `OUTBOUND_PACE_PER_RECIPIENT_WINDOW_SECONDS` | `60` | Per-recipient cap window |
 | `OUTBOUND_PACE_BAN_DEFAULT_HOLD_SECONDS` | `3600` | Fallback ban hold when a temporary ban carries no explicit `ban_expires_at` |
 
+A `429` from the outbound pacer (account bucket, per-recipient cap, ban gate) or from the per-account read budget carries `Retry-After: <seconds>`, equal to the number in the error message (`rate limited; retry after Ns`). The reach-out time lock and WhatsApp IQ 419/429 have no known duration and send no `Retry-After`.
+
 ### Uploads
 
 | Variable | Default | Description |
@@ -427,6 +445,7 @@ Full reference mirroring `config/config.go`. Defaults come from struct tag defau
 | `WEBHOOK_STATUS_EVENTS` | `message.sent,message.failed` | **Deprecated** — superseded by per-subscription `events`. Still read for back-compat; a subscription with an empty filter now inherits "all" |
 | `WEBHOOK_MAX_RETRIES` | `3` | Direct-mode async webhook retry attempts (queue mode uses RabbitMQ retry) |
 | `WEBHOOK_RETRY_BACKOFF_SECONDS` | `2` | Base for the exponential retry backoff |
+| `WEBHOOK_PRIVATE_ALLOWLIST` | `""` | Private webhook targets allowed despite the SSRF guard: hostnames (exact), CIDRs, IP literals. Link-local never allowed; overlapping entries (incl. `0.0.0.0/0`) stop startup |
 
 ### Admin / metrics plane (operator-only, ROOT path)
 
@@ -458,9 +477,11 @@ Full reference mirroring `config/config.go`. Defaults come from struct tag defau
 | `WEBHOOK_MEDIA_DOWNLOAD_ENABLED` | `false` | Download incoming media and re-host |
 | `WEBHOOK_MEDIA_STORAGE_PREFIX` | `webhook/media` | Storage key prefix |
 | `WEBHOOK_MEDIA_DOWNLOAD_TIMEOUT_SECONDS` | `30` | Per-file download timeout |
-| `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL` | `true` | If download fails, send raw WhatsApp URL |
+| `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL` | `true` | When media is not hosted, keep the raw (encrypted) WhatsApp URL in `media.url`; `false` omits it |
 | `WEBHOOK_MEDIA_RETENTION_DAYS` | `30` | Days before lifecycle deletion |
-| `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` | `10485760` | 10 MiB cap |
+| `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` | `10485760` | 10 MiB cap; a larger declared size is rejected before downloading |
+
+Incoming `media` objects carry `hosted` (true only when `url` points to the gateway's storage) and, when a download was attempted and failed, `error`: `too_large`, `unsupported_type` or `download_failed`. `mime_type` is normalized (lower case, parameters cut: `audio/ogg; codecs=opus` becomes `audio/ogg`). Never fetch `media.url` when `hosted` is false: it is WhatsApp's encrypted URL.
 
 ### Storage lifecycle
 

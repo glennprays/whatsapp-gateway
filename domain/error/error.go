@@ -1,6 +1,9 @@
 package error
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 var (
 	ErrBadRequest       = errors.New("bad request")
@@ -38,3 +41,13 @@ func (e Error) ServiceError() error {
 func (e Error) Error() string {
 	return errors.Join(e.svcError, e.appErr).Error()
 }
+
+// RetryAfterError is an application error that knows how long the caller must
+// wait. Error() returns Msg unchanged so response bodies stay byte-identical;
+// the HTTP layer turns After into a Retry-After header.
+type RetryAfterError struct {
+	Msg   string
+	After time.Duration
+}
+
+func (e *RetryAfterError) Error() string { return e.Msg }

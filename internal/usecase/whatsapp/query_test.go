@@ -3,6 +3,7 @@ package whatsapp_usecase
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +65,13 @@ func TestQueryWithBudget_ExhaustsBudget(t *testing.T) {
 	var de errDomain.Error
 	if !errors.As(err, &de) || de.ServiceError() != errDomain.ErrTooManyRequests {
 		t.Fatalf("expected ErrTooManyRequests, got %v", err)
+	}
+	var ra *errDomain.RetryAfterError
+	if !errors.As(de.AppError(), &ra) || ra.After <= 0 {
+		t.Fatalf("RetryAfterError missing: %v", de.AppError())
+	}
+	if !strings.HasPrefix(ra.Error(), "read query budget exceeded; retry after ") {
+		t.Fatalf("message changed: %q", ra.Error())
 	}
 	if calls != 2 {
 		t.Fatalf("expected fn called twice (3rd blocked by budget), got %d", calls)

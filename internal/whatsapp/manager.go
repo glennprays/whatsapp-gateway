@@ -16,6 +16,7 @@ import (
 	"github.com/glennprays/whatsapp-gateway/internal/constant"
 	"github.com/glennprays/whatsapp-gateway/internal/utils"
 	"github.com/glennprays/whatsapp-gateway/pkg/cipherx"
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow/store/sqlstore"
 	waLog "go.mau.fi/whatsmeow/util/log"
@@ -28,6 +29,7 @@ type (
 		Cipher       *cipherx.Cipher
 		Logger       *customLog.Logger
 		Queue        domainQueue.MessageQueue
+		policy       *netpolicy.Policy
 	}
 	Manager interface {
 		RegisterClient(ctx context.Context, traceID string, phoneNumber string)
@@ -103,7 +105,11 @@ func NewManager(config *config.Config, dbType string, db *sql.DB, cp *cipherx.Ci
 	webhookSender := NewWebhookSender(cp, logger, config, db)
 
 	// Create event handler with repository, sender, queue, and media downloader
-	evtHandler := NewHandler(repository, webhookSender, queue, logger, mediaDownloader, config.IncomingMessageBufferSize, IncomingMediaDownloadTimeout(config))
+	evtHandler := NewHandler(repository, webhookSender, queue, logger, mediaDownloader, config.IncomingMessageBufferSize, IncomingMediaDownloadTimeout(config), config.WebhookTargetPolicy())
+
+	if p := config.WebhookTargetPolicy(); p != nil {
+		logger.Warn(startupTraceID, fmt.Sprintf("WEBHOOK_PRIVATE_ALLOWLIST active: %d entries: %s", len(p.Entries()), strings.Join(p.Entries(), ", ")), nil)
+	}
 
 	client := NewClient(container, config, repository, logger)
 
@@ -143,6 +149,7 @@ func NewManager(config *config.Config, dbType string, db *sql.DB, cp *cipherx.Ci
 		Cipher:       cp,
 		Logger:       logger,
 		Queue:        queue,
+		policy:       config.WebhookTargetPolicy(),
 	}, nil
 }
 
@@ -204,7 +211,7 @@ func (m *manager) SetWebhookSubscription(ctx context.Context, traceID string, ph
 		}
 	}
 
-	if err := utils.ValidateURL(webhook.Url); err != nil {
+	if err := utils.ValidateURLWithPolicy(webhook.Url, m.policy); err != nil {
 		m.Logger.Error(traceID, "Invalid webhook URL", nil,
 			customLog.String("phone_number", masked),
 			customLog.Error(err),

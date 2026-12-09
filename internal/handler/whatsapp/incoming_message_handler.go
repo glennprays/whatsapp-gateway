@@ -33,8 +33,7 @@ func (h *WhatsappMessageHandler) GetIncomingMessages(c *fiber.Ctx) error {
 			customLog.String("phone_number", whatsapp.MaskedPhoneNumber(phoneNumber)),
 			customLog.Error(err),
 		)
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(http.StatusOK).JSON(fiber.Map{

@@ -110,8 +110,12 @@ Your backend should:
 
 ### 4. Secures Webhooks
 
+Webhook targets are guarded on the gateway side:
+- **Webhook targets are SSRF-guarded.** A webhook URL whose host resolves to a private address (loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, unique-local IPv6) is refused at registration and at delivery; the dialed address is re-checked after DNS resolution and redirects are not followed. This stops a leaked JWT from turning the gateway into a probe of your internal network.
+- **Private targets are opt-in.** `WEBHOOK_PRIVATE_ALLOWLIST` (default empty) names the private hostnames, CIDRs or IPs you trust, for example the Docker service of your backend. Keep it as narrow as possible: an allowlisted hostname is trusted whatever it resolves to. Link-local addresses (`169.254.0.0/16`, `fe80::/10`, cloud metadata) are blocked for every target and cannot be allowlisted; an overlapping entry, including `0.0.0.0/0`, stops startup.
+
 Your backend must:
-- **Verify webhook signatures** using the HMAC secret
+- **Verify webhook signatures** using the HMAC secret; prefer `X-Webhook-Signature-V2` (HMAC over `X-Webhook-Timestamp + "." + body`) and reject timestamps more than 300 seconds from your clock to stop replays
 - **Validate the source** of webhook requests
 - **Route webhook events** only to authorized users
 - **Sanitize webhook data** before processing

@@ -242,7 +242,7 @@ After v0.11.0 (do now) and again when #1/#2 ship:
 
 1. **Docs update for v0.11.0** (§8) — do now while changes are fresh. *Uncommitted draft pending.*
 2. **SDK + MCP additions for v0.11.0 endpoints** (§6.1, §7.1) — so all four surfaces stay in sync before starting #1.
-3. **Initiative #1 (webhook events)** — highest value; includes the unified SDK dispatcher (§6.3), the receipt→job linkage, and the small inbound-parse gaps (reactions, contacts-array, live-location, reply/quoted context). Ship together.
+3. **Initiative #1 (webhook events)** — highest value; includes the unified SDK dispatcher (§6.3), the receipt→job linkage, and the small inbound-parse gaps (reactions, contacts-array, live-location, reply/quoted context). Ship together. *Reply/quoted context and reactions shipped with PRD 7 (WAGA-3 `reply_to`, WAGA-7 `reaction`/`revoke`/`edit`); contacts-array and live location stay open (visible as `raw_type`).*
 4. **Initiative #2 (pacing)** — builds on #1's `TemporaryBan` signal.
 5. **Decline #3** — keep the doc note only.
 

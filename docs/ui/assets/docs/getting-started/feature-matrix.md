@@ -22,6 +22,10 @@ The matrix is intended to give solution architects and integrators a clear view 
 | Recipient Validation           | Yes       | `GET /contact/check` (IsOnWhatsApp) |
 | Receive Incoming Text          | Yes       | Delivered via webhook |
 | Receive Incoming Media         | Yes       | Image/audio/video/document/sticker/contact/location/poll |
+| Own Messages from Phone / Web  | Yes       | Opt-in `message.from_me` webhook; user content only, media not downloaded |
+| Reply Context                  | Yes       | `reply_to { id, sender, from_me, text }` on incoming messages |
+| Reactions / Edits / Deletions  | Yes       | Incoming `type` `reaction`, `edit`, `revoke`; protocol traffic dropped; `raw_type` on `unknown` |
+| Capability Discovery           | Yes       | `GET /meta`: version and active feature identifiers |
 | Delivery Status Tracking       | Yes       | Status updates available via webhook |
 | Message Retry (Outbound)       | Yes       | Controlled by queue mode and retry policy |
 

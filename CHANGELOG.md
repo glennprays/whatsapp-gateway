@@ -5,6 +5,25 @@ All notable changes to this project are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- **`GET /meta`** (JWT): `{ name, version, features[] }` lists the build version and stable feature identifiers (`event.message.from_me`, `incoming.reply_to`, `media.hosted`, `incoming.kinds`, `webhook.signature_v2`, `send.retry_after`, plus `webhook.private_allowlist` when configured). OpenAPI 0.27.0.
+- **`Retry-After` on pacing and read-budget 429s**: rejections from the outbound pacer and the per-account read budget carry `Retry-After: <seconds>` (the number already in the message). Bodies are unchanged; 429s without a known duration (reach-out time lock, WhatsApp IQ 419/429) stay without the header. Handlers now write errors through one helper, `httperror.Write`.
+- **Timestamped webhook signature**: every delivery carries `X-Webhook-Timestamp` and `X-Webhook-Signature-V2` (`HMAC-SHA256(secret, timestamp + "." + body)`) next to the unchanged `X-Webhook-Signature`. The timestamp is fresh per attempt, so retries and dead-letter replays verify under a 300 s receiver window.
+- **Reactions, edits and deletions get real types**: `message.incoming` with `type: reaction` (`reaction { emoji, target_id, target_from_me }`), `revoke` (`target_id`) and `edit` (`target_id`, `text`), in webhooks and `GET /message/incoming`. What stays `unknown` carries `raw_type` (protobuf field name).
+- **`reply_to` on incoming messages**: a message that quotes another carries `reply_to { id, sender, from_me, text }` in webhooks and `GET /message/incoming`. `from_me` matches both the account's phone-number JID and its LID; `text` is capped at 200 characters.
+- **Media result fields**: incoming `media` gains `hosted` (true only when `url` points to the gateway's storage) and `error` (`too_large`, `unsupported_type`, `download_failed`) so consumers no longer guess whether `url` is fetchable.
+- **Check before download**: an incoming file whose declared MIME type is not allowed or whose declared size exceeds `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` is no longer downloaded. The post-download size check stays.
+- **`WEBHOOK_PRIVATE_ALLOWLIST`**: private webhook targets (hostnames matched exactly, CIDRs, IP literals) can be allowed, so the gateway and its consumer can share a Docker network. Default empty keeps today's behavior. Applied at registration, at the direct-delivery pre-check and in the dialer of every webhook sender (including queue delivery, status webhooks and dead-letter replay). Link-local (`169.254.0.0/16`, `fe80::/10`) is blocked for every target; an entry that overlaps it (including `0.0.0.0/0`) or does not parse stops startup. The SSRF restriction itself is now documented.
+- **`message.from_me` webhook (opt-in)**: messages the account owner sends from the phone, WhatsApp Web or desktop are emitted as `message.from_me` (same flat fields as `message.incoming` plus `from_me: true`, `to`, `to_addressing_mode`; `from` is the account's own number). Delivered only to subscriptions whose `events` list it explicitly: an empty filter keeps meaning "all events except opt-in ones", so existing integrations do not start receiving their owner's messages. User content only, media never downloaded, not written to `/message/incoming`. Nothing is built or published when no subscription opted in.
+
+### Changed
+- **Protocol traffic no longer produces webhooks**: disappearing-mode toggles, key shares, history sync notices and bare key-distribution envelopes used to arrive as `message.incoming` with `type: unknown`; they are now dropped before the buffer, the queue and the webhook (also for events an older build queued). Reactions, edits and deletions that used to be `unknown` now carry their own `type`.
+- **`media.mime_type` is normalized** (lower case, parameters cut) in webhooks and `GET /message/incoming`. A consumer that compared the raw string with parameters (`audio/ogg; codecs=opus`) now sees `audio/ogg`.
+
+### Fixed
+- **`WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL` was dead config**: no code read it and unhosted media always carried the raw WhatsApp URL. `false` now omits `media.url`; the default `true` keeps the old behavior.
+- **Voice notes were never re-hosted**: their MIME type `audio/ogg; codecs=opus` failed the exact-match allowlist after the bytes were downloaded. The type is now normalized before the check.
+
 ## [0.16.0] - 2026-11-22
 
 ### Added

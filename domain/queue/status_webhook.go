@@ -14,6 +14,9 @@ const (
 	EventMessageFailed StatusWebhookEvent = "message.failed"
 	// EventMessageIncoming indicates an incoming message was received
 	EventMessageIncoming StatusWebhookEvent = "message.incoming"
+	// EventMessageFromMe indicates a message the account sent from another
+	// linked device (phone, WhatsApp Web, desktop). Opt-in: see OptInEvents.
+	EventMessageFromMe StatusWebhookEvent = "message.from_me"
 
 	// Session lifecycle events (roadmap #1), emitted from the whatsmeow event switch.
 	EventSessionLoggedOut      StatusWebhookEvent = "session.logged_out"
@@ -35,6 +38,7 @@ const (
 // the generic event-system change (roadmap #1).
 var WebhookEventCatalog = map[string]struct{}{
 	string(EventMessageIncoming):       {},
+	string(EventMessageFromMe):         {},
 	string(EventMessageQueued):         {},
 	string(EventMessageSent):           {},
 	string(EventMessageFailed):         {},
@@ -54,12 +58,20 @@ func IsKnownEvent(e string) bool {
 	return ok
 }
 
+// OptInEvents lists events a subscription receives only when its filter names
+// them explicitly. An empty filter ("all events") does not include them:
+// message.from_me would otherwise make an existing auto-replier answer the
+// account owner's own messages.
+var OptInEvents = map[string]struct{}{string(EventMessageFromMe): {}}
+
 // EventMatches reports whether a subscription with the given comma-separated
 // events filter should receive event. An empty filter means "all events"
-// (matches the legacy single-URL-gets-everything behavior).
+// (matches the legacy single-URL-gets-everything behavior), except the
+// opt-in events in OptInEvents.
 func EventMatches(subEvents, event string) bool {
 	if strings.TrimSpace(subEvents) == "" {
-		return true
+		_, optIn := OptInEvents[event]
+		return !optIn
 	}
 	for _, e := range strings.Split(subEvents, ",") {
 		if strings.TrimSpace(e) == event {

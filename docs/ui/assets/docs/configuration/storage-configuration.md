@@ -123,6 +123,19 @@ STORAGE_S3_USE_SSL=true
 STORAGE_API_PATH=/storage
 ```
 
+## Incoming Media Result
+
+Incoming webhook `media` objects report what happened to the file:
+
+| Field | Meaning |
+|---|---|
+| `hosted` | `true` only when the bytes were stored and `url` points to this storage (presigned S3 URL or public local URL) |
+| `error` | Present only when a download was attempted and failed: `too_large`, `unsupported_type`, `download_failed` |
+| `url` | Storage URL when hosted. Otherwise WhatsApp's encrypted URL when `WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL=true` (default), absent when `false` |
+| `mime_type` | Normalized: lower case, parameters cut (`audio/ogg; codecs=opus` is `audio/ogg`) |
+
+The declared MIME type and size are checked before anything is downloaded, so a file above `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` or of an unsupported type costs no bandwidth. The size is checked again after download.
+
 ## Storage Operations
 
 The storage client supports the following operations:

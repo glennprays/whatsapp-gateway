@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	customLog "github.com/glennprays/log"
@@ -19,6 +20,7 @@ import (
 	"github.com/glennprays/whatsapp-gateway/internal/metrics"
 	"github.com/glennprays/whatsapp-gateway/internal/utils"
 	"github.com/glennprays/whatsapp-gateway/pkg/cipherx"
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 	"github.com/google/uuid"
 )
 
@@ -36,6 +38,15 @@ type WebhookSender struct {
 	backoff    time.Duration
 	sem        chan struct{}
 	dlq        *deadLetterStore
+	now        func() time.Time
+}
+
+// clock returns the signing time; nil now (test literals) means time.Now.
+func (ws *WebhookSender) clock() time.Time {
+	if ws.now != nil {
+		return ws.now()
+	}
+	return time.Now()
 }
 
 func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *config.Config, db *sql.DB) *WebhookSender {
@@ -62,7 +73,7 @@ func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *con
 				return http.ErrUseLastResponse
 			},
 			Transport: &http.Transport{
-				DialContext: ssrfSafeDialContext,
+				DialContext: newSSRFSafeDialContext(cfg.WebhookTargetPolicy()),
 			},
 		},
 	}
@@ -72,25 +83,37 @@ func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *con
 	return sender
 }
 
-func ssrfSafeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid address: %w", err)
-	}
-
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-	if err != nil {
-		return nil, fmt.Errorf("DNS resolution failed: %w", err)
-	}
-
-	for _, ip := range ips {
-		if utils.IsPrivateIP(ip) {
-			return nil, fmt.Errorf("blocked SSRF: resolved to private IP %s", ip)
+// newSSRFSafeDialContext resolves at dial time and checks the address that is
+// actually dialed: link-local always blocks; an allowlisted hostname skips the
+// private check; otherwise a private address outside the allowlist blocks.
+func newSSRFSafeDialContext(p *netpolicy.Policy) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid address: %w", err)
 		}
-	}
 
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+		if err != nil {
+			return nil, fmt.Errorf("DNS resolution failed: %w", err)
+		}
+
+		for _, ip := range ips {
+			if netpolicy.IsLinkLocal(ip) {
+				return nil, fmt.Errorf("blocked SSRF: resolved to link-local IP %s", ip)
+			}
+		}
+		if !p.AllowsHost(host) {
+			for _, ip := range ips {
+				if utils.IsPrivateIP(ip) && !p.AllowsIP(ip) {
+					return nil, fmt.Errorf("blocked SSRF: resolved to private IP %s", ip)
+				}
+			}
+		}
+
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+	}
 }
 
 func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecret string, payload interface{}) error {
@@ -117,6 +140,16 @@ func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecr
 	h.Write(jsonPayload)
 	signature := hex.EncodeToString(h.Sum(nil))
 
+	// V2 signs "<unix seconds>.<body>" so receivers can reject replays. The
+	// timestamp is taken per attempt: retries and dead-letter replays get a
+	// fresh one.
+	ts := strconv.FormatInt(ws.clock().Unix(), 10)
+	h2 := hmac.New(sha256.New, []byte(hmacSecret))
+	h2.Write([]byte(ts))
+	h2.Write([]byte{'.'})
+	h2.Write(jsonPayload)
+	signatureV2 := hex.EncodeToString(h2.Sum(nil))
+
 	// Create HTTP request
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(jsonPayload))
 	if err != nil {
@@ -126,6 +159,8 @@ func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecr
 	// Set headers
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Webhook-Signature", fmt.Sprintf("sha256=%s", signature))
+	req.Header.Set("X-Webhook-Timestamp", ts)
+	req.Header.Set("X-Webhook-Signature-V2", "sha256="+signatureV2)
 	req.Header.Set("User-Agent", "WhatsApp-Gateway-Webhook/1.0")
 
 	// Send request

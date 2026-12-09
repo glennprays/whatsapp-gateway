@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Whatsapp Gateway API
-  version: 0.26.0
+  version: 0.27.0
   description: >
     API documentation for Whatsapp Gateway.
 
@@ -134,7 +134,10 @@ components:
           type: string
           description: >
             The subscription URL. Re-posting the same URL upserts it (edits its
-            hmac/events filter).
+            hmac/events filter). A URL resolving to a private address
+            (loopback, RFC 1918, unique-local) is rejected with 400 unless the
+            operator allowlisted it in WEBHOOK_PRIVATE_ALLOWLIST; link-local
+            targets are always rejected.
           example: "https://example.com/webhook"
         hmac_secret:
           type: string
@@ -144,14 +147,15 @@ components:
           type: array
           items:
             type: string
-            enum: [message.incoming, message.queued, message.sent, message.failed,
+            enum: [message.incoming, message.from_me, message.queued, message.sent, message.failed,
                    session.logged_out, session.banned, session.connect_failure,
                    session.connected, session.disconnected, session.replaced,
                    session.reachout_timelocked]
           description: >
             Event types this subscription receives. Omit or leave empty to
-            receive all events (matches the legacy single-URL behavior). An
-            unknown value is rejected with 400.
+            receive all events (matches the legacy single-URL behavior), except
+            the opt-in event `message.from_me`, which is delivered only to
+            subscriptions that list it. An unknown value is rejected with 400.
           example: ["message.incoming", "session.logged_out"]
     WebhookSubscription:
       type: object
@@ -173,8 +177,12 @@ components:
       type: object
       description: >
         The flat outbound webhook shape delivered to your subscription URL,
-        signed with `X-Webhook-Signature: sha256=<hex>` when the subscription has
-        a secret. Every payload carries `event` at the top level plus per-event
+        signed with `X-Webhook-Signature: sha256=<hex>` (HMAC-SHA256 of the raw
+        body) plus `X-Webhook-Timestamp: <unix seconds>` and
+        `X-Webhook-Signature-V2: sha256=<hex of HMAC-SHA256(secret, timestamp + "." + body)>`.
+        Receivers should verify V2 in constant time and reject a timestamp more
+        than 300 seconds from their clock. A subscription without a secret is
+        signed with an empty key. Every payload carries `event` at the top level plus per-event
         fields (message.incoming keeps its message fields top-level for
         zero-break back-compat).
       properties:
@@ -1287,6 +1295,14 @@ components:
         - video
         - audio
         - document
+        - sticker
+        - contact
+        - location
+        - poll
+        - reaction
+        - revoke
+        - edit
+        - unknown
     IncomingMessageMediaInfo:
       type: object
       properties:
@@ -1294,16 +1310,29 @@ components:
           $ref: '#/components/schemas/IncomingMessageType'
         url:
           type: string
-          description: The URL to access the media content. When WEBHOOK_MEDIA_DOWNLOAD_ENABLED=true, this is a presigned S3 URL (24h expiry) or public local URL. When false, this is the original WhatsApp URL.
+          description: >
+            Not always present. When `hosted` is true: the gateway's storage
+            URL (presigned S3 URL, 24h expiry, or public local URL). When
+            `hosted` is false: WhatsApp's encrypted URL if
+            WEBHOOK_MEDIA_FALLBACK_TO_WHATSAPP_URL=true (default), absent
+            otherwise. Never present on message.from_me.
           example: "https://example.com/media/msg_0987654321"
+        hosted:
+          type: boolean
+          description: True only when the bytes were downloaded and stored and `url` points to the gateway's storage.
+          example: true
+        error:
+          type: string
+          enum: [too_large, unsupported_type, download_failed]
+          description: Present only when `hosted` is false and a download was attempted.
         mime_type:
           type: string
-          description: The MIME type of the media content.
+          description: The MIME type, normalized (lower case, parameters cut; `audio/ogg; codecs=opus` is `audio/ogg`).
           example: "image/jpeg"
-        filename:
+        file_name:
           type: string
-          description: The original filename of the media content.
-          example: "photo.jpg"
+          description: The original file name (documents).
+          example: "invoice.pdf"
         caption:
           type: string
           description: The caption associated with the media, if any.
@@ -1359,6 +1388,116 @@ components:
           $ref: '#/components/schemas/IncomingMessageType'
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
+        reaction:
+          $ref: '#/components/schemas/IncomingReaction'
+        target_id:
+          type: string
+          description: For `revoke` and `edit`, the id of the message deleted or edited.
+          example: "3EB0C767D26A1B2E"
+        raw_type:
+          type: string
+          description: For `unknown`, the protobuf field name of the content (e.g. `liveLocationMessage`).
+          example: "liveLocationMessage"
+
+    IncomingReaction:
+      type: object
+      description: A reaction to an earlier message. An empty `emoji` means the reaction was removed.
+      properties:
+        emoji:
+          type: string
+          example: "👍"
+        target_id:
+          type: string
+          example: "3EB0C767D26A1B2E"
+        target_from_me:
+          type: boolean
+          description: True when the target message was sent by this account.
+          example: true
+
+    IncomingReplyTo:
+      type: object
+      description: >
+        Present when the message quotes another message (absent when nothing
+        is quoted or the quoted id is empty).
+      required: [id, from_me]
+      properties:
+        id:
+          type: string
+          description: The quoted message id (ContextInfo.StanzaID).
+          example: "3EB0C767D26A1B2E"
+        sender:
+          type: string
+          description: The quoted message's sender as WhatsApp gave it (phone-number or LID JID), without device part.
+          example: "6281200000001@s.whatsapp.net"
+        from_me:
+          type: boolean
+          description: True when the quoted message was sent by this account (phone-number JID or LID).
+          example: true
+        text:
+          type: string
+          description: First 200 characters (runes) of the quoted text or caption; absent when it has neither.
+          example: "Stoknya ada kak, sisa 6 pack"
+
+    FromMeWebhookPayload:
+      type: object
+      description: >
+        `message.from_me`: a message the account sent from another linked
+        device (phone, WhatsApp Web, desktop). Opt-in: delivered only to
+        subscriptions whose `events` list it. Only user content (text, media,
+        contact, location, poll) is emitted; own reactions, edits, deletions
+        and protocol traffic are not. Messages sent through this gateway's API
+        are not echoed. Media is never downloaded: `media.hosted` is false and
+        `media.url` is absent. Never written to the `/message/incoming` buffer.
+      properties:
+        event:
+          type: string
+          enum: [message.from_me]
+        from_me:
+          type: boolean
+          enum: [true]
+        message_id:
+          type: string
+          example: "3EB0C767D26A1B2E"
+        timestamp:
+          type: integer
+          example: 1765245600
+        from:
+          type: string
+          description: The account's own phone-number JID.
+          example: "6281200000001@s.whatsapp.net"
+        addressing_mode:
+          type: string
+          enum: [pn, lid]
+          example: "pn"
+        chat:
+          type: string
+          description: The conversation the message was sent to.
+          example: "6281300000821@s.whatsapp.net"
+        to:
+          type: string
+          description: The other party. Present only when `chat` is a user or LID chat (absent for groups, status and newsletters).
+          example: "6281300000821@s.whatsapp.net"
+        to_addressing_mode:
+          type: string
+          enum: [pn, lid]
+          example: "pn"
+        is_group:
+          type: boolean
+          example: false
+        push_name:
+          type: string
+          example: ""
+        type:
+          $ref: '#/components/schemas/IncomingMessageType'
+        text:
+          type: string
+          example: "Stoknya ada kak, sisa 6 pack"
+        media:
+          $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
 
     IncomingMessage:
       type: object
@@ -1389,6 +1528,18 @@ components:
           example: "Your verification code is 123456"
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
+        reply_to:
+          $ref: '#/components/schemas/IncomingReplyTo'
+        reaction:
+          $ref: '#/components/schemas/IncomingReaction'
+        target_id:
+          type: string
+          description: For `revoke` and `edit`, the id of the message deleted or edited.
+          example: "3EB0C767D26A1B2E"
+        raw_type:
+          type: string
+          description: For `unknown`, the protobuf field name of the content (e.g. `liveLocationMessage`).
+          example: "liveLocationMessage"
 
     IncomingMessagesResponse:
       type: object
@@ -1464,6 +1615,16 @@ components:
         plane is unregistered and returns 404 (never a 401 that would confirm it
         exists). Compared in constant time.
 
+  headers:
+    RetryAfter:
+      description: >
+        Seconds to wait before retrying; equal to the number in the error
+        message. Set on pacing (account bucket, per-recipient cap, ban gate)
+        and read-budget rejections. Not set on 429s without a known duration
+        (reach-out time lock, WhatsApp IQ 419/429).
+      schema:
+        type: integer
+        example: 3
   responses:
     BadRequest:
       description: Invalid request syntax or parameters.
@@ -1483,9 +1644,7 @@ components:
         is exceeded (or in reject mode, immediately).
       headers:
         Retry-After:
-          description: Seconds to wait before retrying.
-          schema:
-            type: integer
+          $ref: '#/components/headers/RetryAfter'
       content:
         application/json:
           schema:
@@ -1541,6 +1700,44 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
+  /meta:
+    get:
+      tags:
+        - Health
+      summary: Gateway version and active features
+      description: >
+        Capability discovery. Lists the build version and the stable feature
+        identifiers active in this process, so a consumer can enable features
+        without probing. Identifiers are never renamed.
+        `webhook.private_allowlist` appears only when WEBHOOK_PRIVATE_ALLOWLIST
+        is set.
+      responses:
+        '200':
+          description: Version and features.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    example: "waga"
+                  version:
+                    type: string
+                    example: "0.17.0"
+                  features:
+                    type: array
+                    items:
+                      type: string
+                      enum: [event.message.from_me, incoming.reply_to, media.hosted,
+                             incoming.kinds, webhook.signature_v2, send.retry_after,
+                             webhook.private_allowlist]
+                    example: ["event.message.from_me", "incoming.reply_to", "media.hosted",
+                              "incoming.kinds", "webhook.signature_v2", "send.retry_after"]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+        - accountBearerAuth: []
   /register:
     post:
       tags:
@@ -1758,6 +1955,9 @@ paths:
                 $ref: '#/components/schemas/GroupListResponse'
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -1791,6 +1991,9 @@ paths:
           description: Group management disabled.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/info:
@@ -1826,6 +2029,9 @@ paths:
           description: The group does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/leave:
@@ -1851,6 +2057,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/participants:
@@ -1886,6 +2095,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget or server rate limit exhausted.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/settings:
@@ -2071,6 +2283,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/invite/reset:
@@ -2102,6 +2317,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Action budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/invite/info:
@@ -2136,6 +2354,9 @@ paths:
           description: The invite link has been revoked — request a fresh link.
         '429':
           description: Read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /group/join:
@@ -2203,6 +2424,9 @@ paths:
           description: Group management disabled, or the group does not exist.
         '429':
           description: Read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -2268,6 +2492,9 @@ paths:
           description: The community does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
     post:
@@ -2364,6 +2591,9 @@ paths:
           description: The community does not exist.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /contact/info:
@@ -2403,6 +2633,9 @@ paths:
           description: chat is missing or resolves to a group (use group/info).
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /contact/avatar:
@@ -2462,6 +2695,9 @@ paths:
           description: The target has no profile picture set.
         '429':
           description: Per-account read budget exhausted; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /message/read:
@@ -2487,6 +2723,9 @@ paths:
           description: Missing message_ids, or a group chat without sender.
         '429':
           description: Action rate limit exceeded; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /chat/presence:
@@ -2513,6 +2752,9 @@ paths:
           description: Invalid or missing state.
         '429':
           description: Action rate limit exceeded; retry after the indicated delay.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
       security:
         - accountBearerAuth: []
   /session/reconnect:
@@ -3174,4 +3416,20 @@ webhooks:
                   success:
                     type: boolean
                     example: true 
+  fromMeWebhook:
+    post:
+      summary: Own Message Webhook (message.from_me, opt-in)
+      description: >
+        Delivered only to subscriptions whose `events` filter lists
+        `message.from_me`. Carries messages the account owner sent from the
+        phone or another linked device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FromMeWebhookPayload'
+      responses:
+        '200':
+          description: Webhook received successfully.
 

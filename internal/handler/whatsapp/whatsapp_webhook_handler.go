@@ -53,8 +53,7 @@ func (h *WhatsappWebhookHandler) GetWebhookURL(c *fiber.Ctx) error {
 
 	subs, err := h.whatsappWebhookUsecase.ListWebhookSubscriptions(c.Context(), traceID, phoneNumber)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	firstURL := ""
@@ -85,14 +84,12 @@ func (h *WhatsappWebhookHandler) SetWebhookURL(c *fiber.Ctx) error {
 
 	var req waDomain.Webhook
 	if err := c.BodyParser(&req); err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	err := h.whatsappWebhookUsecase.SetWebhookSubscription(c.Context(), traceID, phoneNumber, &req)
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(200).JSON(fiber.Map{"success": true})
@@ -113,8 +110,7 @@ func (h *WhatsappWebhookHandler) DeleteWebhookURL(c *fiber.Ctx) error {
 	if body := c.Body(); len(body) > 0 {
 		var req waDomain.Webhook
 		if perr := c.BodyParser(&req); perr != nil {
-			httpErr := httperror.FromError(perr)
-			return c.Status(httpErr.Status).JSON(httpErr)
+			return httperror.Write(c, perr)
 		}
 		if strings.TrimSpace(req.Url) != "" {
 			err = h.whatsappWebhookUsecase.DeleteWebhookSubscription(c.Context(), traceID, phoneNumber, req.Url)
@@ -125,8 +121,7 @@ func (h *WhatsappWebhookHandler) DeleteWebhookURL(c *fiber.Ctx) error {
 		err = h.whatsappWebhookUsecase.DeleteAllWebhookSubscriptions(c.Context(), traceID, phoneNumber)
 	}
 	if err != nil {
-		httpErr := httperror.FromError(err)
-		return c.Status(httpErr.Status).JSON(httpErr)
+		return httperror.Write(c, err)
 	}
 
 	return c.Status(200).JSON(fiber.Map{"success": true})

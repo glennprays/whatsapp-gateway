@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"strconv"
+
 	"github.com/glennprays/whatsapp-gateway/internal/httperror"
 	"github.com/gofiber/fiber/v2"
 )
@@ -19,6 +21,10 @@ func ErrorHandler() fiber.ErrorHandler {
 		if apiError.Status == 0 {
 			apiError.Status = fiber.StatusInternalServerError
 			apiError.Message = "Internal Server Error"
+		}
+
+		if apiError.RetryAfterSeconds > 0 {
+			c.Set(fiber.HeaderRetryAfter, strconv.Itoa(apiError.RetryAfterSeconds))
 		}
 
 		// Uniform {"error","code"} body (matches httperror.APIError json tags + openapi).

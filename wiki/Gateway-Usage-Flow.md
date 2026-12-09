@@ -153,8 +153,12 @@ Webhooks allow the gateway to notify your backend when WhatsApp events occur.
 
 ### What Events Are Supported?
 
-Currently, the gateway sends webhook notifications for:
-- **Incoming messages** - When you receive a message on WhatsApp
+The gateway sends webhook notifications for:
+- **Incoming messages** (`message.incoming`) - When you receive a message on WhatsApp
+- **Own messages** (`message.from_me`, opt-in) - When the account owner sends a message from the phone, WhatsApp Web or desktop. Only subscriptions that list `message.from_me` in `events` receive it; an empty filter does not. Use it to pause an auto-replier while a human answers. `from` is the account's own number, `to` is the other party (one-to-one chats only), media is never downloaded (`media.hosted: false`, no `url`). Messages sent through this gateway's API are not echoed.
+- **Outbound status** (`message.queued`, `message.sent`, `message.failed`) and **session lifecycle** (`session.*`)
+
+To receive `message.from_me`, register with an explicit filter, for example `"events": ["message.incoming", "message.from_me"]`.
 
 **Note:** For detailed information about webhook payload structure and additional events, refer to the [Swagger documentation](../docs/swagger.yaml).
 
@@ -277,6 +281,55 @@ func verifyWebhook(rawBody []byte, signatureHeader, secret string) bool {
 	return subtle.ConstantTimeCompare([]byte(expected), []byte(received)) == 1
 }
 ```
+
+### `reply_to` on incoming messages
+
+When a message quotes an earlier message, the payload (and the `GET /message/incoming` entry) carries `reply_to`:
+
+```json
+"reply_to": { "id": "3EB0C767D26A1B2E", "sender": "6281200000001@s.whatsapp.net", "from_me": true, "text": "Stoknya ada kak" }
+```
+
+- `id`: the quoted message id. Match it against the `message_id` a send call returned.
+- `sender`: the quoted message's sender as WhatsApp gave it (phone-number or `@lid`), without device part. Omitted when unknown.
+- `from_me`: `true` when this account sent the quoted message (matched against both its phone-number JID and its LID).
+- `text`: first 200 characters of the quoted text or caption; omitted when it has neither.
+
+`reply_to` is absent when nothing is quoted.
+
+### Timestamped signature (V2)
+
+Every delivery also carries, next to the unchanged `X-Webhook-Signature`:
+
+```
+X-Webhook-Timestamp: 1765245600
+X-Webhook-Signature-V2: sha256=<hex of HMAC-SHA256(secret, "1765245600" + "." + raw_body)>
+```
+
+The timestamp is Unix seconds taken when that attempt is made, so retries and dead-letter replays carry a fresh one. The key is the same as for `X-Webhook-Signature` (an unsigned subscription signs with an empty key). Receiver rule: recompute V2 over `timestamp + "." + raw body`, compare in constant time, and reject when the timestamp is more than 300 seconds from your clock. That rejects a captured request replayed later.
+
+```python
+import hmac, hashlib, time
+
+def verify_webhook_v2(raw_body: bytes, ts_header: str, sig_header: str, secret: str, tolerance=300) -> bool:
+    if not sig_header.startswith("sha256=") or abs(time.time() - int(ts_header)) > tolerance:
+        return False
+    expected = hmac.new(secret.encode(), ts_header.encode() + b"." + raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, sig_header[len("sha256="):])
+```
+
+### Reactions, edits, deletions and protocol traffic
+
+These arrive inside `message.incoming` with their own `type`:
+
+| `type` | Extra fields |
+|---|---|
+| `reaction` | `reaction: { emoji, target_id, target_from_me }`. `target_from_me` is true when the reacted-to message was sent by this account; an empty `emoji` means the reaction was removed |
+| `revoke` | `target_id`: the message deleted for everyone |
+| `edit` | `target_id`, and `text` with the new text or caption when the edit is textual |
+| `unknown` | `raw_type`: the protobuf field name of the content (e.g. `liveLocationMessage`, poll votes, button replies) |
+
+Protocol traffic that is not a message (disappearing-mode toggles, key shares, history sync notices, bare key-distribution envelopes) produces no webhook and no `/message/incoming` entry.
 
 ### `addressing_mode` on incoming webhooks
 
