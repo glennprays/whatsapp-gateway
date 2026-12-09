@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Versions follow
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-09
+
 ### Added
 - **`GET /meta`** (JWT): `{ name, version, features[] }` lists the build version and stable feature identifiers (`event.message.from_me`, `incoming.reply_to`, `media.hosted`, `incoming.kinds`, `webhook.signature_v2`, `send.retry_after`, plus `webhook.private_allowlist` when configured). OpenAPI 0.27.0.
 - **`Retry-After` on pacing and read-budget 429s**: rejections from the outbound pacer and the per-account read budget carry `Retry-After: <seconds>` (the number already in the message). Bodies are unchanged; 429s without a known duration (reach-out time lock, WhatsApp IQ 419/429) stay without the header. Handlers now write errors through one helper, `httperror.Write`.
