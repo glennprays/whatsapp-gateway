@@ -175,6 +175,7 @@ func SetupRouter(
 	initGroupRoutes(api, h, authMw, cfg)
 	initCommunityRoutes(api, h, authMw, cfg)
 	initChatRoutes(api, h, authMw)
+	initMetaRoutes(api, cfg, authMw)
 
 	// Register storage routes
 	RegisterStorageRoutes(app, h.StorageHandler, cfg.StorageAPIPath)

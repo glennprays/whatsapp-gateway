@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Whatsapp Gateway API
-  version: 0.26.0
+  version: 0.27.0
   description: >
     API documentation for Whatsapp Gateway.
 
@@ -1700,6 +1700,44 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
+  /meta:
+    get:
+      tags:
+        - Health
+      summary: Gateway version and active features
+      description: >
+        Capability discovery. Lists the build version and the stable feature
+        identifiers active in this process, so a consumer can enable features
+        without probing. Identifiers are never renamed.
+        `webhook.private_allowlist` appears only when WEBHOOK_PRIVATE_ALLOWLIST
+        is set.
+      responses:
+        '200':
+          description: Version and features.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    example: "waga"
+                  version:
+                    type: string
+                    example: "0.17.0"
+                  features:
+                    type: array
+                    items:
+                      type: string
+                      enum: [event.message.from_me, incoming.reply_to, media.hosted,
+                             incoming.kinds, webhook.signature_v2, send.retry_after,
+                             webhook.private_allowlist]
+                    example: ["event.message.from_me", "incoming.reply_to", "media.hosted",
+                              "incoming.kinds", "webhook.signature_v2", "send.retry_after"]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      security:
+        - accountBearerAuth: []
   /register:
     post:
       tags:
