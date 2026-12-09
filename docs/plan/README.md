@@ -29,7 +29,7 @@ Status legend: ☐ Not started · ◐ In progress · ☑ Shipped · ⏸ Gated/de
 | — | Roadmap **#2** outbound pacing | after | — | M | ⏸ |
 | [5](./prd-5-sdk-parity.md) | Go SDK full parity | trails each wave | n/a | L | ☐ |
 | [6](./prd-6-mcp-curated.md) | MCP curated subset | trails SDK | low–med | M | ☐ |
-| [7](./prd-7-consumer-contract.md) | Consumer contract (from-me event, private webhook targets, media result, reply context, parse gaps, signed timestamp, Retry-After, meta) | G | none | M | ☐ |
+| [7](./prd-7-consumer-contract.md) | Consumer contract (from-me event, private webhook targets, media result, reply context, parse gaps, signed timestamp, Retry-After, meta) | G | none | M | ☑ committed on dev (WAGA-2 6a5a04a, WAGA-1 7ee8e57, WAGA-4 f196a4e, WAGA-3 1e12a80, WAGA-7 1d13e29, WAGA-5 19362aa, WAGA-6 7c10067, WAGA-0 4120bed); live checklist open |
 
 ### ADRs
 | ADR | Decision | Status |
