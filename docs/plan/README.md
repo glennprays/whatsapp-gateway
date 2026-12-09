@@ -29,6 +29,7 @@ Status legend: ☐ Not started · ◐ In progress · ☑ Shipped · ⏸ Gated/de
 | — | Roadmap **#2** outbound pacing | after | — | M | ⏸ |
 | [5](./prd-5-sdk-parity.md) | Go SDK full parity | trails each wave | n/a | L | ☐ |
 | [6](./prd-6-mcp-curated.md) | MCP curated subset | trails SDK | low–med | M | ☐ |
+| [7](./prd-7-consumer-contract.md) | Consumer contract (from-me event, private webhook targets, media result, reply context, parse gaps, signed timestamp, Retry-After, meta) | G | none | M | ☐ |
 
 ### ADRs
 | ADR | Decision | Status |

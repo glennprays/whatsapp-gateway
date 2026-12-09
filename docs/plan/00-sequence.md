@@ -36,6 +36,9 @@
 9. **Roadmap #1 — Webhook event system** (generic envelope + new event types: `session.*`, `message.delivered/read/played`, `call.offer`; builds on Phase D's event cases + Phase F's subscriptions).
 10. **Roadmap #2 — Outbound pacing.** Replaces the Phase C interim action cap and un-gates the Phase E bulk paths.
 
+### Phase G: consumer contract (PRD 7)
+11. **PRD 7** in this order: `message.from_me` (WAGA-2), private webhook allowlist (WAGA-1), media result (WAGA-4), reply context (WAGA-3), parse gaps (WAGA-7), timestamped signature (WAGA-5), `Retry-After` (WAGA-6), `/meta` (WAGA-0). No dependency on unshipped work, no ban risk, no migration. Closes two of the inbound-parse gaps of roadmap 1 (reply context, reactions).
+
 ### Cross-repo (trailing, per PRD 5 / PRD 6)
 - SDK Waves: 1 (Phase A/B) → 3 (Phase B) → 4 (Phase C) → 5–7 (Phase E) → admin module (Phase D).
 - MCP: messaging + read/query after SDK Waves 1+3; mark-read/typing after SDK Wave 4. Group mutations + admin never exposed.
