@@ -134,7 +134,10 @@ components:
           type: string
           description: >
             The subscription URL. Re-posting the same URL upserts it (edits its
-            hmac/events filter).
+            hmac/events filter). A URL resolving to a private address
+            (loopback, RFC 1918, unique-local) is rejected with 400 unless the
+            operator allowlisted it in WEBHOOK_PRIVATE_ALLOWLIST; link-local
+            targets are always rejected.
           example: "https://example.com/webhook"
         hmac_secret:
           type: string

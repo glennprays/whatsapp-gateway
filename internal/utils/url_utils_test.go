@@ -2,7 +2,10 @@ package utils
 
 import (
 	"net"
+	"strings"
 	"testing"
+
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 )
 
 func TestIsPrivateIP(t *testing.T) {
@@ -86,6 +89,45 @@ func TestValidateURL_PrivateHosts(t *testing.T) {
 			err := ValidateURL(tt.url)
 			if err == nil {
 				t.Errorf("expected ValidateURL(%q) to block private IP, but it passed", tt.url)
+			}
+		})
+	}
+}
+
+func TestValidateURLWithPolicy(t *testing.T) {
+	mustParse := func(raw string) *netpolicy.Policy {
+		p, err := netpolicy.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cases := []struct {
+		name    string
+		url     string
+		policy  *netpolicy.Policy
+		blocked bool
+	}{
+		{"private literal blocked without policy", "http://10.20.1.5/hook", nil, true},
+		{"private literal allowed by CIDR", "http://10.20.1.5/hook", mustParse("10.20.0.0/16"), false},
+		{"private literal outside CIDR", "http://10.21.1.5/hook", mustParse("10.20.0.0/16"), true},
+		{"allowlisted hostname", "http://localhost:8080/hook", mustParse("localhost"), false},
+		{"near-miss hostname", "http://localhost.evil.invalid/hook", mustParse("localhost"), true},
+		{"loopback IP entry", "http://127.0.0.1/hook", mustParse("127.0.0.1"), false},
+		{"link-local blocked under 10/8", "http://169.254.169.254/", mustParse("10.0.0.0/8"), true},
+		{"link-local blocked under nil", "http://169.254.169.254/", nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateURLWithPolicy(tc.url, tc.policy)
+			if tc.blocked && err == nil {
+				t.Fatal("expected block, got nil")
+			}
+			if !tc.blocked && err != nil {
+				t.Fatalf("expected allow, got %v", err)
+			}
+			if tc.blocked && strings.Contains(tc.url, "169.254") && !strings.Contains(err.Error(), "blocked SSRF target") {
+				t.Fatalf("err = %v", err)
 			}
 		})
 	}

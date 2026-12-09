@@ -466,6 +466,18 @@ Base backoff (seconds) for the exponential retry schedule.
 Type: integer (seconds)  
 Default: 2  
 
+## Private Webhook Targets
+
+Webhook URLs that resolve to private addresses are refused at registration (400) and at delivery (the dialed address is re-checked after DNS resolution; redirects are never followed).
+
+### WEBHOOK_PRIVATE_ALLOWLIST
+
+Comma-separated private targets allowed despite the guard: hostnames (exact match, allowed whatever they resolve to, for Docker service names), CIDRs, or IP literals. Link-local (`169.254.0.0/16`, `fe80::/10`) is blocked for every target and can never be allowed; an entry that overlaps it (including `0.0.0.0/0`) or does not parse stops startup.
+
+Type: string (comma-separated)  
+Default: "" (every private target blocked)  
+Example: `parley,10.20.0.0/16`  
+
 ## RabbitMQ Configuration
 
 ### RABBITMQ_ENABLED

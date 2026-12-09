@@ -5,15 +5,25 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 )
 
 func ValidateURL(rawURL string) error {
+	return ValidateURLWithPolicy(rawURL, nil)
+}
+
+// ValidateURLWithPolicy checks structure and SSRF safety. A link-local address
+// always blocks. An allowlisted hostname is otherwise accepted whatever it
+// resolves to; any other host is blocked when one of its addresses is private
+// and not inside an allowlisted range. A nil policy allows nothing extra.
+func ValidateURLWithPolicy(rawURL string, p *netpolicy.Policy) error {
 	parsed, err := validateStructure(rawURL)
 	if err != nil {
 		return err
 	}
 
-	if err := validateSSRF(parsed); err != nil {
+	if err := validateSSRF(parsed, p); err != nil {
 		return err
 	}
 
@@ -37,7 +47,7 @@ func validateStructure(raw string) (*url.URL, error) {
 	return parsed, nil
 }
 
-func validateSSRF(u *url.URL) error {
+func validateSSRF(u *url.URL, p *netpolicy.Policy) error {
 	host := u.Hostname()
 
 	ips, err := net.LookupIP(host)
@@ -46,7 +56,15 @@ func validateSSRF(u *url.URL) error {
 	}
 
 	for _, ip := range ips {
-		if IsPrivateIP(ip) {
+		if netpolicy.IsLinkLocal(ip) {
+			return fmt.Errorf("blocked SSRF target: %s (%s)", u.String(), ip.String())
+		}
+	}
+	if p.AllowsHost(host) {
+		return nil
+	}
+	for _, ip := range ips {
+		if IsPrivateIP(ip) && !p.AllowsIP(ip) {
 			return fmt.Errorf("blocked SSRF target: %s (%s)", u.String(), ip.String())
 		}
 	}

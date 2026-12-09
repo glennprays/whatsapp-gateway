@@ -8,6 +8,7 @@ import (
 	waDomain "github.com/glennprays/whatsapp-gateway/domain/whatsapp"
 	"github.com/glennprays/whatsapp-gateway/internal/httperror"
 	"github.com/glennprays/whatsapp-gateway/pkg/cipherx"
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 )
 
 // stubWebhookClient embeds the Client interface so only the two methods the
@@ -68,5 +69,38 @@ func TestSetWebhookSubscriptionNotLoggedIn(t *testing.T) {
 	}
 	if cli.setCalled {
 		t.Fatal("client write must not run when not logged in")
+	}
+}
+
+func TestSetWebhookSubscriptionPrivateTargetAllowedByPolicy(t *testing.T) {
+	p, err := netpolicy.Parse("10.20.0.0/16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := &stubWebhookClient{loggedIn: true}
+	m := newManagerWithClient(t, cli)
+	m.policy = p
+	if err := m.SetWebhookSubscription(context.Background(), "tid", "628111",
+		&waDomain.Webhook{Url: "http://10.20.0.7:8080/hook"}); err != nil {
+		t.Fatalf("allowlisted private target rejected: %v", err)
+	}
+	if !cli.setCalled {
+		t.Fatal("client write did not run")
+	}
+}
+
+func TestSetWebhookSubscriptionPrivateTargetRejectedWithoutPolicy(t *testing.T) {
+	cli := &stubWebhookClient{loggedIn: true}
+	m := newManagerWithClient(t, cli)
+	err := m.SetWebhookSubscription(context.Background(), "tid", "628111",
+		&waDomain.Webhook{Url: "http://10.20.0.7:8080/hook"})
+	if err == nil {
+		t.Fatal("private target accepted without a policy")
+	}
+	if httpErr := httperror.FromError(err); httpErr.Status != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", httpErr.Status)
+	}
+	if cli.setCalled {
+		t.Fatal("client write must not run")
 	}
 }

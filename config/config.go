@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
+
 	"github.com/creasty/defaults"
 	"github.com/joho/godotenv"
 	"github.com/spf13/viper"
@@ -196,6 +198,29 @@ type Config struct {
 	// Storage Lifecycle Configuration
 	StorageAutoDeleteEnabled       bool `mapstructure:"STORAGE_AUTO_DELETE_ENABLED" default:"false"`
 	StorageAutoDeleteIntervalHours int  `mapstructure:"STORAGE_AUTO_DELETE_INTERVAL_HOURS" default:"24"`
+
+	// WebhookPrivateAllowlist lists private webhook targets (hostnames, CIDRs,
+	// IP literals) that are allowed despite the SSRF guard. Link-local ranges
+	// can never be allowed. Empty keeps every private target blocked.
+	WebhookPrivateAllowlist string `mapstructure:"WEBHOOK_PRIVATE_ALLOWLIST" default:""`
+
+	webhookTargetPolicy *netpolicy.Policy
+}
+
+// ApplyWebhookPrivateAllowlist parses WebhookPrivateAllowlist into the policy
+// returned by WebhookTargetPolicy. An invalid or link-local entry is an error.
+func (c *Config) ApplyWebhookPrivateAllowlist() error {
+	p, err := netpolicy.Parse(c.WebhookPrivateAllowlist)
+	if err != nil {
+		return err
+	}
+	c.webhookTargetPolicy = p
+	return nil
+}
+
+// WebhookTargetPolicy is the parsed private-target allowlist; nil when empty.
+func (c *Config) WebhookTargetPolicy() *netpolicy.Policy {
+	return c.webhookTargetPolicy
 }
 
 type Environment string
@@ -259,6 +284,10 @@ func Load() (*Config, error) {
 	}
 
 	cfg.normalize()
+
+	if err := cfg.ApplyWebhookPrivateAllowlist(); err != nil {
+		return nil, err
+	}
 
 	return cfg, nil
 }

@@ -260,6 +260,10 @@ Incoming-message webhooks include an `addressing_mode` field:
 - `"pn"` - `from` is a callable `@s.whatsapp.net` phone number
 - `"lid"` - the sender could only be resolved to an opaque `@lid` (e.g. a group LID-only participant); do not treat `from` as dialable
 
+### Webhook targets
+
+Webhook URLs resolving to private addresses (loopback, RFC 1918, unique-local) are refused at `POST /webhook` (400) and at delivery (dialed address re-checked; redirects not followed). To deliver inside a private network (e.g. a Docker network), set `WEBHOOK_PRIVATE_ALLOWLIST` to the service name or CIDR. Link-local (`169.254.0.0/16`, `fe80::/10`) is never allowed.
+
 ## Recipient Address Format
 
 - **Individual chat**: `{phone}@s.whatsapp.net` (e.g., `6281234567890@s.whatsapp.net`)
@@ -430,6 +434,7 @@ Full reference mirroring `config/config.go`. Defaults come from struct tag defau
 | `WEBHOOK_STATUS_EVENTS` | `message.sent,message.failed` | **Deprecated** — superseded by per-subscription `events`. Still read for back-compat; a subscription with an empty filter now inherits "all" |
 | `WEBHOOK_MAX_RETRIES` | `3` | Direct-mode async webhook retry attempts (queue mode uses RabbitMQ retry) |
 | `WEBHOOK_RETRY_BACKOFF_SECONDS` | `2` | Base for the exponential retry backoff |
+| `WEBHOOK_PRIVATE_ALLOWLIST` | `""` | Private webhook targets allowed despite the SSRF guard: hostnames (exact), CIDRs, IP literals. Link-local never allowed; overlapping entries (incl. `0.0.0.0/0`) stop startup |
 
 ### Admin / metrics plane (operator-only, ROOT path)
 

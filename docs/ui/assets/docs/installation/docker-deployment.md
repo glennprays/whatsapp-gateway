@@ -177,6 +177,16 @@ In this example:
 Access URL:
 `http://localhost:9000`
 
+### Webhooks to Another Container
+
+Webhook targets that resolve to private addresses are refused by default (SSRF guard). When the webhook receiver runs in the same Docker network, allow it by service name:
+
+```env
+WEBHOOK_PRIVATE_ALLOWLIST=parley
+```
+
+Then register `http://parley:8080/webhook`. Entries can also be CIDRs (`172.18.0.0/16`) or IP literals. Link-local ranges can never be allowed.
+
 ### Queue Mode Consideration
 If queue mode is enabled:
 	•	RabbitMQ must be available. 

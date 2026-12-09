@@ -422,6 +422,18 @@ Operators replay dead letters through the admin plane: `GET /admin/webhook-dlq?l
 
 ---
 
+### Private Webhook Targets
+
+Webhook URLs are checked against an SSRF guard: a target whose host resolves to a private address (loopback `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `0.0.0.0/8`, IPv6 unique-local and loopback) is refused at registration (`POST /webhook` returns 400) and again at delivery, where the address that is actually dialed is checked after DNS resolution. Redirects are never followed.
+
+#### `WEBHOOK_PRIVATE_ALLOWLIST`
+- **Description**: Comma-separated private targets that are allowed despite the guard. Each entry is a hostname (exact, case-insensitive match on the URL host, no wildcards; allowed whatever it resolves to, which is what Docker service names need), a CIDR (`10.20.0.0/16`, `fd12:3456::/48`), or an IP literal. For a non-allowlisted host, every resolved address must be public or inside an allowlisted range. Link-local addresses (`169.254.0.0/16`, `fe80::/10`, where cloud metadata services live) are blocked for every target, allowlisted hostnames included. An entry that does not parse, or that overlaps link-local (`0.0.0.0/0` included), stops startup with a message naming the entry. When set, startup logs one `Warn` line with the entries.
+- **Type**: String (comma-separated)
+- **Default**: `""` (every private target blocked)
+- **Example**: `WEBHOOK_PRIVATE_ALLOWLIST=parley,host.docker.internal,10.20.0.0/16`
+
+---
+
 ### Incoming Media Download Configuration
 
 #### `INCOMING_MEDIA_DOWNLOAD_TIMEOUT_SECONDS`

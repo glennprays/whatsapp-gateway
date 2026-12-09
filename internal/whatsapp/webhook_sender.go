@@ -19,6 +19,7 @@ import (
 	"github.com/glennprays/whatsapp-gateway/internal/metrics"
 	"github.com/glennprays/whatsapp-gateway/internal/utils"
 	"github.com/glennprays/whatsapp-gateway/pkg/cipherx"
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 	"github.com/google/uuid"
 )
 
@@ -62,7 +63,7 @@ func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *con
 				return http.ErrUseLastResponse
 			},
 			Transport: &http.Transport{
-				DialContext: ssrfSafeDialContext,
+				DialContext: newSSRFSafeDialContext(cfg.WebhookTargetPolicy()),
 			},
 		},
 	}
@@ -72,25 +73,37 @@ func NewWebhookSender(cipher *cipherx.Cipher, logger *customLog.Logger, cfg *con
 	return sender
 }
 
-func ssrfSafeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, fmt.Errorf("invalid address: %w", err)
-	}
-
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-	if err != nil {
-		return nil, fmt.Errorf("DNS resolution failed: %w", err)
-	}
-
-	for _, ip := range ips {
-		if utils.IsPrivateIP(ip) {
-			return nil, fmt.Errorf("blocked SSRF: resolved to private IP %s", ip)
+// newSSRFSafeDialContext resolves at dial time and checks the address that is
+// actually dialed: link-local always blocks; an allowlisted hostname skips the
+// private check; otherwise a private address outside the allowlist blocks.
+func newSSRFSafeDialContext(p *netpolicy.Policy) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid address: %w", err)
 		}
-	}
 
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+		ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+		if err != nil {
+			return nil, fmt.Errorf("DNS resolution failed: %w", err)
+		}
+
+		for _, ip := range ips {
+			if netpolicy.IsLinkLocal(ip) {
+				return nil, fmt.Errorf("blocked SSRF: resolved to link-local IP %s", ip)
+			}
+		}
+		if !p.AllowsHost(host) {
+			for _, ip := range ips {
+				if utils.IsPrivateIP(ip) && !p.AllowsIP(ip) {
+					return nil, fmt.Errorf("blocked SSRF: resolved to private IP %s", ip)
+				}
+			}
+		}
+
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+	}
 }
 
 func (ws *WebhookSender) Send(ctx context.Context, url string, encryptedHmacSecret string, payload interface{}) error {

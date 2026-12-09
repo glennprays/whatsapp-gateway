@@ -9,6 +9,7 @@ import (
 	customLog "github.com/glennprays/log"
 	domainQueue "github.com/glennprays/whatsapp-gateway/domain/queue"
 	"github.com/glennprays/whatsapp-gateway/internal/utils"
+	"github.com/glennprays/whatsapp-gateway/pkg/netpolicy"
 	"github.com/google/uuid"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -25,6 +26,7 @@ type (
 		buffers         map[string]*incomingBuffer
 		buffersMu       sync.RWMutex
 		webhookSem      chan struct{}
+		policy          *netpolicy.Policy
 	}
 	Handler interface {
 		HandleEvent(jid string, evt any)
@@ -34,7 +36,7 @@ type (
 
 const maxConcurrentWebhooks = 50
 
-func NewHandler(repo WhatsAppRepository, sender *WebhookSender, queue domainQueue.MessageQueue, logger *customLog.Logger, mediaDownloader MediaDownloader, bufferSize int, mediaTimeout time.Duration) Handler {
+func NewHandler(repo WhatsAppRepository, sender *WebhookSender, queue domainQueue.MessageQueue, logger *customLog.Logger, mediaDownloader MediaDownloader, bufferSize int, mediaTimeout time.Duration, policy *netpolicy.Policy) Handler {
 	return &handler{
 		repository:      repo,
 		sender:          sender,
@@ -45,6 +47,7 @@ func NewHandler(repo WhatsAppRepository, sender *WebhookSender, queue domainQueu
 		bufferSize:      bufferSize,
 		buffers:         make(map[string]*incomingBuffer),
 		webhookSem:      make(chan struct{}, maxConcurrentWebhooks),
+		policy:          policy,
 	}
 }
 
@@ -419,7 +422,7 @@ func (h *handler) deliverWebhook(traceID string, phoneNumber string, jid string,
 	// is cancelled when this short lookup deadline expires.
 	for _, sub := range matched {
 		// Validate the URL to prevent SSRF; a bad URL skips only that sub.
-		if err := utils.ValidateURL(sub.Url); err != nil {
+		if err := utils.ValidateURLWithPolicy(sub.Url, h.policy); err != nil {
 			h.logger.Error(traceID, "Invalid webhook URL format, skipping delivery", nil, customLog.Error(err))
 			continue
 		}
