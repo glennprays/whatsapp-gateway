@@ -53,25 +53,29 @@ func (h *IncomingEventHandler) Handle(ctx context.Context, body []byte, headers 
 		client = h.ClientStore.Get(eventMsg.PhoneNumber)
 	}
 
-	// Build webhook payload with client
-	payload := whatsapp.BuildWebhookPayload(&waEvent, h.MediaDownloader, traceID, eventMsg.PhoneNumber, client, h.MediaTimeout)
-
-	// Fan the incoming-message event out to every matching subscription.
+	// Fan the message event out to every matching subscription. Filter first:
+	// the payload (and its media download) is built only when one matches.
 	subs, err := h.Repository.GetWebhookSubscriptions(ctx, eventMsg.JID)
 	if err != nil {
 		return fmt.Errorf("failed to get webhook subscriptions: %w", err)
 	}
-	if len(subs) == 0 {
-		h.Logger.Debug("", fmt.Sprintf("No webhook subscriptions configured for phone %s", eventMsg.PhoneNumber), nil)
+	event := whatsapp.IncomingEventName(&waEvent)
+	matched := subs[:0:0]
+	for _, sub := range subs {
+		if domainQueue.EventMatches(sub.Events, event) {
+			matched = append(matched, sub)
+		}
+	}
+	if len(matched) == 0 {
+		h.Logger.Debug("", fmt.Sprintf("No webhook subscription for %s on phone %s", event, eventMsg.PhoneNumber), nil)
 		h.Dedup.MarkProcessed(queue.QueueIncomingEvents, eventMsg.MessageID)
 		return nil // Not an error, just skip
 	}
 
-	event := string(domainQueue.EventMessageIncoming)
-	for _, sub := range subs {
-		if !domainQueue.EventMatches(sub.Events, event) {
-			continue
-		}
+	// Build webhook payload with client
+	payload := whatsapp.BuildWebhookPayload(&waEvent, h.MediaDownloader, traceID, eventMsg.PhoneNumber, client, h.MediaTimeout)
+
+	for _, sub := range matched {
 		webhookMsg := domainQueue.WebhookDeliveryMessage{
 			WebhookURL: sub.Url,
 			HmacSecret: sub.HmacSecret,

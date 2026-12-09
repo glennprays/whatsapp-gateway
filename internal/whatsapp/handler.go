@@ -79,8 +79,10 @@ func (h *handler) HandleEvent(phoneNumber string, evt any) {
 	// Type switch on event
 	switch v := evt.(type) {
 	case *events.Message:
-		// Skip outgoing messages (sent by us)
-		if v.Info.IsFromMe {
+		// Own messages (sent from another linked device) only matter as
+		// message.from_me, and only for user content.
+		fromMe := v.Info.IsFromMe
+		if fromMe && !IsUserContent(v.Message) {
 			return
 		}
 
@@ -94,9 +96,16 @@ func (h *handler) HandleEvent(phoneNumber string, evt any) {
 		jid := client.Store.ID.String()
 		clients.SetJID(phoneNumber, jid) // keep the cache warm for teardown events
 
-		// Capture into per-session in-memory buffer before any further
-		// processing so both queue and direct paths feed the same source.
-		if im := toIncomingMessage(v, client); im != nil {
+		if fromMe {
+			// Opt-in event: skip the queue and the build unless a
+			// subscription asked for it (the common case is none).
+			if !h.anySubscriptionMatches(traceID, jid, string(domainQueue.EventMessageFromMe)) {
+				return
+			}
+		} else if im := toIncomingMessage(v, client); im != nil {
+			// Capture into per-session in-memory buffer before any further
+			// processing so both queue and direct paths feed the same source.
+			// The buffer holds incoming messages only.
 			h.getOrCreateBuffer(phoneNumber).Push(im)
 		}
 
@@ -359,15 +368,44 @@ func (h *handler) asyncDeliverWebhook(traceID string, phoneNumber string, jid st
 	}
 }
 
+// anySubscriptionMatches reports whether any subscription of jid receives
+// event. A lookup error is logged and treated as no match.
+func (h *handler) anySubscriptionMatches(traceID, jid, event string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	subs, err := h.repository.GetWebhookSubscriptions(ctx, jid)
+	if err != nil {
+		h.logger.Error(traceID, "Failed to load webhook subscriptions", nil, customLog.Error(err))
+		return false
+	}
+	for _, sub := range subs {
+		if domainQueue.EventMatches(sub.Events, event) {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *handler) deliverWebhook(traceID string, phoneNumber string, jid string, msg *events.Message) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Load every subscription for this account and fan the incoming-message
-	// event out to each matching one. A subscription with an empty filter
-	// receives everything (the legacy single-URL behavior).
+	// Load every subscription for this account and fan the message event out
+	// to each matching one. A subscription with an empty filter receives
+	// everything except opt-in events (the legacy single-URL behavior).
 	subs, err := h.repository.GetWebhookSubscriptions(ctx, jid)
 	if err != nil || len(subs) == 0 {
+		return
+	}
+
+	event := IncomingEventName(msg)
+	matched := subs[:0:0]
+	for _, sub := range subs {
+		if domainQueue.EventMatches(sub.Events, event) {
+			matched = append(matched, sub)
+		}
+	}
+	if len(matched) == 0 {
 		return
 	}
 
@@ -379,11 +417,7 @@ func (h *handler) deliverWebhook(traceID string, phoneNumber string, jid string,
 	// building (media download) uses its own mediaTimeout context and the
 	// detached SendAsync delivery builds its own retry-budget context, so neither
 	// is cancelled when this short lookup deadline expires.
-	const event = string(domainQueue.EventMessageIncoming)
-	for _, sub := range subs {
-		if !domainQueue.EventMatches(sub.Events, event) {
-			continue
-		}
+	for _, sub := range matched {
 		// Validate the URL to prevent SSRF; a bad URL skips only that sub.
 		if err := utils.ValidateURL(sub.Url); err != nil {
 			h.logger.Error(traceID, "Invalid webhook URL format, skipping delivery", nil, customLog.Error(err))

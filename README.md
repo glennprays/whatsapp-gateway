@@ -93,6 +93,7 @@ That's it! Check the API documentation at `/docs` (if Documentation is enabled) 
 - React to, edit, and delete messages
 - Validate recipients before sending (`IsOnWhatsApp` check)
 - Receive messages via webhooks (with `addressing_mode` for LID/phone senders)
+- Opt-in `message.from_me` webhook for messages the owner sends from the phone or WhatsApp Web, so an auto-replier can stand down
 - Connection status monitoring
 - Session management
 

@@ -144,14 +144,15 @@ components:
           type: array
           items:
             type: string
-            enum: [message.incoming, message.queued, message.sent, message.failed,
+            enum: [message.incoming, message.from_me, message.queued, message.sent, message.failed,
                    session.logged_out, session.banned, session.connect_failure,
                    session.connected, session.disconnected, session.replaced,
                    session.reachout_timelocked]
           description: >
             Event types this subscription receives. Omit or leave empty to
-            receive all events (matches the legacy single-URL behavior). An
-            unknown value is rejected with 400.
+            receive all events (matches the legacy single-URL behavior), except
+            the opt-in event `message.from_me`, which is delivered only to
+            subscriptions that list it. An unknown value is rejected with 400.
           example: ["message.incoming", "session.logged_out"]
     WebhookSubscription:
       type: object
@@ -1357,6 +1358,63 @@ components:
           example: "Hello, this is a test message."
         type:
           $ref: '#/components/schemas/IncomingMessageType'
+        media:
+          $ref: '#/components/schemas/IncomingMessageMediaInfo'
+
+    FromMeWebhookPayload:
+      type: object
+      description: >
+        `message.from_me`: a message the account sent from another linked
+        device (phone, WhatsApp Web, desktop). Opt-in: delivered only to
+        subscriptions whose `events` list it. Only user content (text, media,
+        contact, location, poll) is emitted; own reactions, edits, deletions
+        and protocol traffic are not. Messages sent through this gateway's API
+        are not echoed. Media is never downloaded: `media.hosted` is false and
+        `media.url` is absent. Never written to the `/message/incoming` buffer.
+      properties:
+        event:
+          type: string
+          enum: [message.from_me]
+        from_me:
+          type: boolean
+          enum: [true]
+        message_id:
+          type: string
+          example: "3EB0C767D26A1B2E"
+        timestamp:
+          type: integer
+          example: 1765245600
+        from:
+          type: string
+          description: The account's own phone-number JID.
+          example: "6281200000001@s.whatsapp.net"
+        addressing_mode:
+          type: string
+          enum: [pn, lid]
+          example: "pn"
+        chat:
+          type: string
+          description: The conversation the message was sent to.
+          example: "6281300000821@s.whatsapp.net"
+        to:
+          type: string
+          description: The other party. Present only when `chat` is a user or LID chat (absent for groups, status and newsletters).
+          example: "6281300000821@s.whatsapp.net"
+        to_addressing_mode:
+          type: string
+          enum: [pn, lid]
+          example: "pn"
+        is_group:
+          type: boolean
+          example: false
+        push_name:
+          type: string
+          example: ""
+        type:
+          $ref: '#/components/schemas/IncomingMessageType'
+        text:
+          type: string
+          example: "Stoknya ada kak, sisa 6 pack"
         media:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
 
@@ -3174,4 +3232,20 @@ webhooks:
                   success:
                     type: boolean
                     example: true 
+  fromMeWebhook:
+    post:
+      summary: Own Message Webhook (message.from_me, opt-in)
+      description: >
+        Delivered only to subscriptions whose `events` filter lists
+        `message.from_me`. Carries messages the account owner sent from the
+        phone or another linked device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FromMeWebhookPayload'
+      responses:
+        '200':
+          description: Webhook received successfully.
 

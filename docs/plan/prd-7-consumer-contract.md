@@ -6,7 +6,7 @@
 
 | Handle | Change | Effort | Ban-risk | Agreed | Status |
 |---|---|---|---|---|---|
-| WAGA-2 | `message.from_me` event (messages sent from the phone or WhatsApp Web) | M | none | yes | ☐ |
+| WAGA-2 | `message.from_me` event (messages sent from the phone or WhatsApp Web) | M | none | yes | ☑ |
 | WAGA-1 | `WEBHOOK_PRIVATE_ALLOWLIST` for private webhook targets | M | none | yes | ☐ |
 | WAGA-4 | Media: MIME normalization, `hosted` and `error`, honor the fallback key, check before download | M | none | yes (a, b), new (c, d) | ☐ |
 | WAGA-3 | `reply_to` quoted context on incoming messages | S | none | yes | ☐ |

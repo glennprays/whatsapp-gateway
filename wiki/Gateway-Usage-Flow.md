@@ -153,8 +153,12 @@ Webhooks allow the gateway to notify your backend when WhatsApp events occur.
 
 ### What Events Are Supported?
 
-Currently, the gateway sends webhook notifications for:
-- **Incoming messages** - When you receive a message on WhatsApp
+The gateway sends webhook notifications for:
+- **Incoming messages** (`message.incoming`) - When you receive a message on WhatsApp
+- **Own messages** (`message.from_me`, opt-in) - When the account owner sends a message from the phone, WhatsApp Web or desktop. Only subscriptions that list `message.from_me` in `events` receive it; an empty filter does not. Use it to pause an auto-replier while a human answers. `from` is the account's own number, `to` is the other party (one-to-one chats only), media is never downloaded (`media.hosted: false`, no `url`). Messages sent through this gateway's API are not echoed.
+- **Outbound status** (`message.queued`, `message.sent`, `message.failed`) and **session lifecycle** (`session.*`)
+
+To receive `message.from_me`, register with an explicit filter, for example `"events": ["message.incoming", "message.from_me"]`.
 
 **Note:** For detailed information about webhook payload structure and additional events, refer to the [Swagger documentation](../docs/swagger.yaml).
 

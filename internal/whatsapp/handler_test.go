@@ -2,12 +2,18 @@ package whatsapp
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	customLog "github.com/glennprays/log"
 	waDomain "github.com/glennprays/whatsapp-gateway/domain/whatsapp"
 	"go.mau.fi/whatsmeow"
+	waProto "go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
 
@@ -19,6 +25,7 @@ type mockSessionRepo struct {
 	state  string
 	reason string
 	banExp *time.Time
+	subs   []waDomain.WebhookSubscription
 }
 
 func (m *mockSessionRepo) SetWebhook(ctx context.Context, jid, url, secret string) error { return nil }
@@ -33,7 +40,7 @@ func (m *mockSessionRepo) SetWebhookSubscription(ctx context.Context, jid, url, 
 	return nil
 }
 func (m *mockSessionRepo) GetWebhookSubscriptions(ctx context.Context, jid string) ([]waDomain.WebhookSubscription, error) {
-	return nil, nil
+	return m.subs, nil
 }
 func (m *mockSessionRepo) DeleteWebhookSubscription(ctx context.Context, jid, url string) error {
 	return nil
@@ -114,5 +121,69 @@ func TestHandleEventSessionStatus(t *testing.T) {
 				t.Fatalf("evicted = %v, want %v", evicted, tc.wantEvicted)
 			}
 		})
+	}
+}
+
+// fromMeHandlerSetup registers a live client for phone and returns a handler
+// whose sender points at a counting httptest server.
+func fromMeHandlerSetup(t *testing.T, phone string, subs []waDomain.WebhookSubscription) (Handler, *int32) {
+	t.Helper()
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	for i := range subs {
+		if subs[i].Url == "" {
+			subs[i].Url = srv.URL
+		}
+	}
+	own := types.NewJID(phone, types.DefaultUserServer)
+	clients.Set(phone, &whatsmeow.Client{Store: &store.Device{ID: &own}})
+	t.Cleanup(func() { clients.Delete(phone) })
+	sender, _ := newTestSender(t, 0)
+	repo := &mockSessionRepo{subs: subs}
+	return NewHandler(repo, sender, nil, newTestLogger(t), nil, 4, time.Second), &hits
+}
+
+func ownTextEvent(phone string, m *waProto.Message) *events.Message {
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				Sender:   types.NewJID(phone, types.DefaultUserServer),
+				Chat:     types.NewJID("6281300000821", types.DefaultUserServer),
+				IsFromMe: true,
+			},
+			ID:        "own-1",
+			Timestamp: time.Unix(1765245600, 0),
+		},
+		Message: m,
+	}
+}
+
+func TestHandleEventFromMeSkippedWithoutOptIn(t *testing.T) {
+	const phone = "628100000001"
+	h, hits := fromMeHandlerSetup(t, phone, []waDomain.WebhookSubscription{{Events: ""}})
+	h.HandleEvent(phone, ownTextEvent(phone, &waProto.Message{Conversation: new("hello")}))
+	time.Sleep(200 * time.Millisecond)
+	if n := atomic.LoadInt32(hits); n != 0 {
+		t.Fatalf("receiver got %d requests, want 0", n)
+	}
+	if got := h.GetIncomingMessages(phone, 10); len(got) != 0 {
+		t.Fatalf("buffer holds %d messages, want 0", len(got))
+	}
+}
+
+func TestHandleEventFromMeProtocolMessageIgnored(t *testing.T) {
+	const phone = "628100000002"
+	h, hits := fromMeHandlerSetup(t, phone, []waDomain.WebhookSubscription{{Events: "message.from_me"}})
+	h.HandleEvent(phone, ownTextEvent(phone, &waProto.Message{ReactionMessage: &waProto.ReactionMessage{Text: new("x")}}))
+	time.Sleep(200 * time.Millisecond)
+	if n := atomic.LoadInt32(hits); n != 0 {
+		t.Fatalf("receiver got %d requests, want 0", n)
+	}
+	if got := h.GetIncomingMessages(phone, 10); len(got) != 0 {
+		t.Fatalf("buffer holds %d messages, want 0", len(got))
 	}
 }

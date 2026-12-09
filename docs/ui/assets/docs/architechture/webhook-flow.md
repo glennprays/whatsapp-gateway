@@ -11,12 +11,17 @@ Webhook delivery is the primary mechanism used to communicate asynchronous state
 Webhook events are generated for:
 
 - Inbound messages
+- Own messages sent from another linked device (`message.from_me`, opt-in: delivered only to subscriptions whose `events` list it; an empty filter does not include it)
 - Inbound media
 - Outbound message status updates
 - Queue events
 - Failed dispatch events
 
 Webhook delivery is asynchronous and independent from the original API request lifecycle.
+
+### `message.from_me` (opt-in)
+
+When the account owner sends a message from the phone, WhatsApp Web or desktop, the gateway emits `message.from_me` with the same flat fields as `message.incoming` plus `from_me: true`, `to` and `to_addressing_mode`. `from` is the account's own phone-number JID; `to` is the other party and is present only for one-to-one chats. Only user content is emitted (text, media, contact, location, poll). Media is never downloaded: `media.hosted` is `false` and `media.url` is absent. The event is never written to the `GET /message/incoming` buffer, and it is not built or published at all unless a subscription lists it.
 
 ## Event Generation
 

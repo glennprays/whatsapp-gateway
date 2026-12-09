@@ -224,11 +224,13 @@ app.post('/webhook', (req, res) => {
 The gateway delivers webhooks to your registered subscriptions. Each account can
 register **multiple** subscription URLs, each with an optional per-subscription
 **event filter** (`POST /webhook` with `events: [...]`). Omit or leave `events`
-empty to receive **all** events (the legacy single-URL behavior). An unknown
-event name is rejected with `400`.
+empty to receive **all** events (the legacy single-URL behavior), except the
+opt-in event `message.from_me`, which a subscription receives only when its
+`events` list names it. An unknown event name is rejected with `400`.
 
 Event catalog:
 - `message.incoming` - Incoming message received
+- `message.from_me` - **Opt-in.** A message the account owner sent from the phone or another linked device (user content only: text, media, contact, location, poll). Fields as `message.incoming` plus `from_me: true`, `to`, `to_addressing_mode` (one-to-one chats only); `from` is the account's own number. Media is never downloaded (`media.hosted: false`, no `media.url`). API sends are not echoed; not written to `/message/incoming`
 - `message.queued` - Message queued for sending
 - `message.sent` - Message successfully sent
 - `message.failed` - Message failed to send
@@ -238,6 +240,7 @@ Event catalog:
 - `session.connected` - Session connected to WhatsApp
 - `session.disconnected` - Session disconnected (fires on every reconnect cycle)
 - `session.replaced` - Socket taken over by another client with the same session
+- `session.reachout_timelocked` - WhatsApp restricted cold outreach (the session stays healthy)
 
 All webhooks share a flat envelope (`event`, `phone_number`, `jid`, `timestamp`)
 with per-event fields at the top level. `session.*` are NOT gated by
@@ -249,7 +252,7 @@ Managing subscriptions:
 - `DELETE /webhook` — no body deletes **all** subscriptions; body `{ "url": "..." }` deletes just that one.
 
 Filtering is per-subscription: a subscription with an empty filter receives every
-event; the `WEBHOOK_STATUS_EVENTS` global list is **deprecated** and superseded
+event except `message.from_me`; the `WEBHOOK_STATUS_EVENTS` global list is **deprecated** and superseded
 by it. `WEBHOOK_STATUS_EVENTS_ENABLED` remains the master kill-switch for the
 `message.queued/sent/failed` status family.
 

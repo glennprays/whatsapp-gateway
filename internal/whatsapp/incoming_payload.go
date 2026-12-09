@@ -7,8 +7,48 @@ import (
 	domainQueue "github.com/glennprays/whatsapp-gateway/domain/queue"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
+
+// IncomingEventName is the webhook event a whatsmeow message maps to:
+// message.from_me for messages the account sent from another linked device,
+// message.incoming otherwise.
+func IncomingEventName(msg *events.Message) string {
+	if msg.Info.IsFromMe {
+		return string(domainQueue.EventMessageFromMe)
+	}
+	return string(domainQueue.EventMessageIncoming)
+}
+
+// IsUserContent reports whether m carries one of the content types the
+// payload builder emits (text, media, contact, location, poll). Reactions,
+// edits, deletions and protocol traffic are not user content.
+func IsUserContent(m *proto.Message) bool {
+	if m == nil {
+		return false
+	}
+	return m.Conversation != nil || m.ExtendedTextMessage != nil ||
+		m.ImageMessage != nil || m.VideoMessage != nil || m.AudioMessage != nil ||
+		m.DocumentMessage != nil || m.StickerMessage != nil || m.ContactMessage != nil ||
+		m.LocationMessage != nil || m.PollCreationMessage != nil
+}
+
+// ownAddress returns the account's own phone-number JID for a from-me message.
+// ConvertJIDToNonADLID is not usable here: for an own @lid sender it falls back
+// to the chat JID, which is the other party.
+func ownAddress(msg *events.Message, client *whatsmeow.Client) (string, string) {
+	if client != nil && client.Store != nil && client.Store.ID != nil {
+		return client.Store.ID.ToNonAD().String(), "pn"
+	}
+	if msg.Info.Sender.Server == types.DefaultUserServer {
+		return msg.Info.Sender.ToNonAD().String(), "pn"
+	}
+	if msg.Info.SenderAlt.Server == types.DefaultUserServer {
+		return msg.Info.SenderAlt.ToNonAD().String(), "pn"
+	}
+	return msg.Info.Sender.ToNonAD().String(), "lid"
+}
 
 // BuildWebhookPayload is the single incoming-message webhook builder shared by
 // direct mode (handler.deliverWebhook) and queue mode
@@ -22,9 +62,15 @@ import (
 // mediaTimeout (callers pass the configured INCOMING_MEDIA_DOWNLOAD_TIMEOUT_
 // SECONDS; <= 0 is normalized to 5s upstream).
 func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, traceID string, phoneNumber string, client *whatsmeow.Client, mediaTimeout time.Duration) map[string]interface{} {
-	from, addrMode := ConvertJIDToNonADLID(msg.Info.Sender, msg.Info.SenderAlt, msg.Info.Chat, client)
+	fromMe := msg.Info.IsFromMe
+	var from, addrMode string
+	if fromMe {
+		from, addrMode = ownAddress(msg, client)
+	} else {
+		from, addrMode = ConvertJIDToNonADLID(msg.Info.Sender, msg.Info.SenderAlt, msg.Info.Chat, client)
+	}
 	payload := map[string]interface{}{
-		"event":           string(domainQueue.EventMessageIncoming),
+		"event":           IncomingEventName(msg),
 		"message_id":      msg.Info.ID,
 		"timestamp":       msg.Info.Timestamp.Unix(),
 		"from":            from,
@@ -32,6 +78,16 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 		"chat":            msg.Info.Chat.String(),
 		"is_group":        msg.Info.IsGroup,
 		"push_name":       msg.Info.PushName,
+	}
+	if fromMe {
+		payload["from_me"] = true
+		if !msg.Info.IsGroup && (msg.Info.Chat.Server == types.DefaultUserServer || msg.Info.Chat.Server == types.HiddenUserServer) {
+			to, toMode := ConvertJIDToNonADLID(msg.Info.Chat, msg.Info.RecipientAlt, types.JID{}, client)
+			payload["to"] = to
+			payload["to_addressing_mode"] = toMode
+		}
+		// Own media is never downloaded: the owner already has the file.
+		mediaDownloader = nil
 	}
 
 	// Extract message content based on type
@@ -117,6 +173,10 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 	}
 
 	if mediaInfo != nil {
+		if fromMe {
+			delete(mediaInfo, "url")
+			mediaInfo["hosted"] = false
+		}
 		payload["media"] = mediaInfo
 	}
 

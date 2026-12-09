@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -194,5 +196,139 @@ func TestDownloadMediaZeroTimeoutFallsBackTo5s(t *testing.T) {
 	}
 	if time.Since(start) < 4*time.Second {
 		t.Fatalf("0 timeout cancelled at %v; want ~5s fallback", time.Since(start))
+	}
+}
+
+// countingDownloader records calls and reports a hosted URL.
+type countingDownloader struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (c *countingDownloader) DownloadAndStoreMedia(ctx context.Context, traceID, phoneNumber string, media DownloadableMessage, mediaType string) (string, error) {
+	c.mu.Lock()
+	c.calls++
+	c.mu.Unlock()
+	return "https://storage.example/m", nil
+}
+
+func selfClient() *whatsmeow.Client {
+	own := types.NewADJID("6281200000001", 0, 7)
+	return &whatsmeow.Client{Store: &store.Device{ID: &own, LID: types.NewJID("99887766", types.HiddenUserServer)}}
+}
+
+func fromMeEvent(m *proto.Message) *events.Message {
+	return &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{
+				// Own LID sender, customer PN chat: the case where
+				// ConvertJIDToNonADLID would return the customer.
+				Sender:   types.NewADJID("99887766", 0, 7).ToNonAD(),
+				Chat:     types.NewJID("6281300000821", types.DefaultUserServer),
+				IsFromMe: true,
+			},
+			ID:        "own-1",
+			Timestamp: time.Unix(1765245600, 0),
+		},
+		Message: m,
+	}
+}
+
+func TestBuildWebhookPayloadFromMe(t *testing.T) {
+	msg := fromMeEvent(&proto.Message{Conversation: new("Stoknya ada kak")})
+	msg.Info.Sender = types.NewJID("99887766", types.HiddenUserServer)
+	cd := &countingDownloader{}
+	p := BuildWebhookPayload(msg, cd, "t", "6281200000001", selfClient(), time.Second)
+
+	want := map[string]interface{}{
+		"event":              "message.from_me",
+		"from_me":            true,
+		"from":               "6281200000001@s.whatsapp.net",
+		"addressing_mode":    "pn",
+		"chat":               "6281300000821@s.whatsapp.net",
+		"to":                 "6281300000821@s.whatsapp.net",
+		"to_addressing_mode": "pn",
+		"type":               "text",
+		"text":               "Stoknya ada kak",
+	}
+	for k, v := range want {
+		if p[k] != v {
+			t.Errorf("%s = %v, want %v", k, p[k], v)
+		}
+	}
+	if cd.calls != 0 {
+		t.Fatalf("downloader called %d times, want 0", cd.calls)
+	}
+
+	// Group chat: no `to`.
+	g := fromMeEvent(&proto.Message{Conversation: new("hi")})
+	g.Info.Chat = types.NewJID("1203630", types.GroupServer)
+	g.Info.IsGroup = true
+	if _, has := BuildWebhookPayload(g, cd, "t", "x", selfClient(), time.Second)["to"]; has {
+		t.Fatal("group from-me payload must not carry `to`")
+	}
+	// Status broadcast: no `to`.
+	s := fromMeEvent(&proto.Message{Conversation: new("hi")})
+	s.Info.Chat = types.StatusBroadcastJID
+	if _, has := BuildWebhookPayload(s, cd, "t", "x", selfClient(), time.Second)["to"]; has {
+		t.Fatal("status from-me payload must not carry `to`")
+	}
+
+	// Incoming payloads carry no from_me key.
+	in := BuildWebhookPayload(contactCardEvent(), nil, "t", "x", nil, time.Second)
+	if _, has := in["from_me"]; has {
+		t.Fatal("incoming payload must not carry from_me")
+	}
+}
+
+func TestBuildWebhookPayloadFromMeMediaHasNoURL(t *testing.T) {
+	msg := fromMeEvent(&proto.Message{ImageMessage: &proto.ImageMessage{
+		URL: new("https://mmg.example/img"), Mimetype: new("image/jpeg"), FileLength: new(uint64(10)),
+	}})
+	cd := &countingDownloader{}
+	p := BuildWebhookPayload(msg, cd, "t", "x", selfClient(), time.Second)
+	media, ok := p["media"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("media missing: %#v", p["media"])
+	}
+	if _, has := media["url"]; has {
+		t.Fatalf("from-me media must not carry url: %v", media["url"])
+	}
+	if media["hosted"] != false {
+		t.Fatalf("hosted = %v, want false", media["hosted"])
+	}
+	if cd.calls != 0 {
+		t.Fatalf("downloader called %d times, want 0", cd.calls)
+	}
+}
+
+func TestIsUserContent(t *testing.T) {
+	yes := []*proto.Message{
+		{Conversation: new("x")},
+		{ExtendedTextMessage: &proto.ExtendedTextMessage{}},
+		{ImageMessage: &proto.ImageMessage{}},
+		{VideoMessage: &proto.VideoMessage{}},
+		{AudioMessage: &proto.AudioMessage{}},
+		{DocumentMessage: &proto.DocumentMessage{}},
+		{StickerMessage: &proto.StickerMessage{}},
+		{ContactMessage: &proto.ContactMessage{}},
+		{LocationMessage: &proto.LocationMessage{}},
+		{PollCreationMessage: &proto.PollCreationMessage{}},
+	}
+	for i, m := range yes {
+		if !IsUserContent(m) {
+			t.Errorf("case %d: IsUserContent = false, want true", i)
+		}
+	}
+	no := []*proto.Message{
+		nil,
+		{},
+		{ReactionMessage: &proto.ReactionMessage{}},
+		{ProtocolMessage: &proto.ProtocolMessage{}},
+	}
+	for i, m := range no {
+		if IsUserContent(m) {
+			t.Errorf("case %d: IsUserContent = true, want false", i)
+		}
 	}
 }

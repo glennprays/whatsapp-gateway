@@ -5,6 +5,9 @@ All notable changes to this project are documented here. Versions follow
 
 ## [Unreleased]
 
+### Added
+- **`message.from_me` webhook (opt-in)**: messages the account owner sends from the phone, WhatsApp Web or desktop are emitted as `message.from_me` (same flat fields as `message.incoming` plus `from_me: true`, `to`, `to_addressing_mode`; `from` is the account's own number). Delivered only to subscriptions whose `events` list it explicitly: an empty filter keeps meaning "all events except opt-in ones", so existing integrations do not start receiving their owner's messages. User content only, media never downloaded, not written to `/message/incoming`. Nothing is built or published when no subscription opted in.
+
 ## [0.16.0] - 2026-11-22
 
 ### Added

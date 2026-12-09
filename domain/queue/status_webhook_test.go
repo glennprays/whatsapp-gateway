@@ -27,9 +27,27 @@ func TestEventMatches(t *testing.T) {
 	}
 }
 
+func TestEventMatchesOptInEvent(t *testing.T) {
+	cases := []struct {
+		subEvents string
+		want      bool
+	}{
+		{"", false},
+		{"   ", false},
+		{"message.from_me", true},
+		{"message.incoming, message.from_me", true},
+		{"message.incoming", false},
+	}
+	for _, tc := range cases {
+		if got := EventMatches(tc.subEvents, "message.from_me"); got != tc.want {
+			t.Fatalf("EventMatches(%q, message.from_me) = %v, want %v", tc.subEvents, got, tc.want)
+		}
+	}
+}
+
 func TestIsKnownEvent(t *testing.T) {
 	known := []string{
-		"message.incoming", "message.queued", "message.sent", "message.failed",
+		"message.incoming", "message.from_me", "message.queued", "message.sent", "message.failed",
 		"session.logged_out", "session.banned", "session.connect_failure",
 		"session.connected", "session.disconnected", "session.replaced",
 	}
@@ -80,6 +98,11 @@ func TestDispatcherSelectionSet(t *testing.T) {
 	want = []string{"https://all.example"}
 	if !equalStrings(got, want) {
 		t.Fatalf("session.logged_out selected %v, want %v", got, want)
+	}
+
+	got = selected("message.from_me")
+	if len(got) != 0 {
+		t.Fatalf("message.from_me selected %v, want none (opt-in)", got)
 	}
 }
 
