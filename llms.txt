@@ -258,6 +258,8 @@ by it. `WEBHOOK_STATUS_EVENTS_ENABLED` remains the master kill-switch for the
 
 Incoming messages that quote another message carry `reply_to: { id, sender?, from_me, text? }` (webhook and `GET /message/incoming`): `id` is the quoted message id, `from_me` is true when this account sent it, `text` is the first 200 characters of the quoted text or caption.
 
+Incoming `type` values beyond content: `reaction` (`reaction: { emoji, target_id, target_from_me }`, empty `emoji` = removed), `revoke` (`target_id`), `edit` (`target_id`, `text` when textual), `unknown` (+ `raw_type`, the protobuf field name). Protocol traffic (disappearing-mode toggles, key shares, history sync) produces no webhook and no buffer entry.
+
 Incoming-message webhooks include an `addressing_mode` field:
 - `"pn"` - `from` is a callable `@s.whatsapp.net` phone number
 - `"lid"` - the sender could only be resolved to an opaque `@lid` (e.g. a group LID-only participant); do not treat `from` as dialable

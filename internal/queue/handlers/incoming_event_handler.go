@@ -47,6 +47,12 @@ func (h *IncomingEventHandler) Handle(ctx context.Context, body []byte, headers 
 		return nil
 	}
 
+	// Protocol traffic queued by an older build (rolling update) is dropped.
+	if _, drop := whatsapp.ClassifyNonContent(waEvent.Message); drop {
+		h.Dedup.MarkProcessed(queue.QueueIncomingEvents, eventMsg.MessageID)
+		return nil
+	}
+
 	// Get client for JID resolution
 	var client *whatsmeow.Client
 	if h.ClientStore != nil {

@@ -8,8 +8,10 @@ import (
 	domainQueue "github.com/glennprays/whatsapp-gateway/domain/queue"
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // IncomingEventName is the webhook event a whatsmeow message maps to:
@@ -113,6 +115,85 @@ func replyToMap(r *IncomingReplyTo) map[string]interface{} {
 	return m
 }
 
+// rawTypeSkip lists envelope fields that ride along with content and never
+// name it.
+var rawTypeSkip = map[protoreflect.Name]struct{}{
+	"messageContextInfo":                         {},
+	"senderKeyDistributionMessage":               {},
+	"fastRatchetKeySenderKeyDistributionMessage": {},
+}
+
+// rawType is the protobuf field name of m's content, for messages that stay
+// "unknown". Range order is undefined, so the lowest field number wins.
+func rawType(m *proto.Message) string {
+	if m == nil {
+		return ""
+	}
+	var name string
+	var num protoreflect.FieldNumber
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		if _, skip := rawTypeSkip[fd.Name()]; skip {
+			return true
+		}
+		if name == "" || fd.Number() < num {
+			name, num = string(fd.Name()), fd.Number()
+		}
+		return true
+	})
+	return name
+}
+
+// Non-content kinds that stay inside message.incoming with their own type.
+const (
+	kindReaction = "reaction"
+	kindRevoke   = "revoke"
+	kindEdit     = "edit"
+)
+
+// ClassifyNonContent sorts out messages that are not plain user content.
+// kind is "reaction", "revoke" or "edit" for those; drop is true for protocol
+// traffic that is not a message (disappearing-mode toggles, key shares,
+// history sync notices) and for envelopes that carry nothing but
+// key-distribution or context fields. Such messages get no webhook and no
+// buffer entry.
+func ClassifyNonContent(m *proto.Message) (kind string, drop bool) {
+	if m == nil {
+		return "", false
+	}
+	if m.ReactionMessage != nil {
+		return kindReaction, false
+	}
+	if pm := m.ProtocolMessage; pm != nil {
+		switch pm.GetType() {
+		case proto.ProtocolMessage_MESSAGE_EDIT:
+			return kindEdit, false
+		case proto.ProtocolMessage_REVOKE:
+			if pm.GetKey().GetID() != "" {
+				return kindRevoke, false
+			}
+		}
+		return "", true
+	}
+	if !IsUserContent(m) && rawType(m) == "" {
+		return "", true
+	}
+	return "", false
+}
+
+// targetFromMe reports whether the message a reaction points at was sent by
+// this account. MessageKey.FromMe is relative to the reactor: true means the
+// reactor authored the target. A participant (groups) names the author.
+func targetFromMe(key *waCommon.MessageKey, isFromMe bool, client *whatsmeow.Client) bool {
+	if key.GetFromMe() {
+		return isFromMe
+	}
+	if part := key.GetParticipant(); part != "" {
+		jid, err := types.ParseJID(part)
+		return err == nil && isSelfJID(client, jid.ToNonAD())
+	}
+	return !isFromMe
+}
+
 // ownAddress returns the account's own phone-number JID for a from-me message.
 // ConvertJIDToNonADLID is not usable here: for an own @lid sender it falls back
 // to the chat JID, which is the other party.
@@ -178,7 +259,29 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 	// Extract media URLs
 	var mediaInfo map[string]interface{}
 
+	kind, _ := ClassifyNonContent(msg.Message)
 	switch {
+	case kind == kindReaction:
+		rm := msg.Message.GetReactionMessage()
+		payload["type"] = kindReaction
+		payload["reaction"] = map[string]interface{}{
+			"emoji":          rm.GetText(),
+			"target_id":      rm.GetKey().GetID(),
+			"target_from_me": targetFromMe(rm.GetKey(), msg.Info.IsFromMe, client),
+		}
+
+	case kind == kindRevoke:
+		payload["type"] = kindRevoke
+		payload["target_id"] = msg.Message.GetProtocolMessage().GetKey().GetID()
+
+	case kind == kindEdit:
+		pm := msg.Message.GetProtocolMessage()
+		payload["type"] = kindEdit
+		payload["target_id"] = pm.GetKey().GetID()
+		if t := textOf(pm.GetEditedMessage()); t != "" {
+			payload["text"] = t
+		}
+
 	case msg.Message.Conversation != nil:
 		payload["type"] = "text"
 		payload["text"] = *msg.Message.Conversation
@@ -250,6 +353,9 @@ func BuildWebhookPayload(msg *events.Message, mediaDownloader MediaDownloader, t
 
 	default:
 		payload["type"] = "unknown"
+		if rt := rawType(msg.Message); rt != "" {
+			payload["raw_type"] = rt
+		}
 	}
 
 	if r := buildReplyTo(contextInfoOf(msg.Message), client); r != nil {

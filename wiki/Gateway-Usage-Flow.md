@@ -297,6 +297,19 @@ When a message quotes an earlier message, the payload (and the `GET /message/inc
 
 `reply_to` is absent when nothing is quoted.
 
+### Reactions, edits, deletions and protocol traffic
+
+These arrive inside `message.incoming` with their own `type`:
+
+| `type` | Extra fields |
+|---|---|
+| `reaction` | `reaction: { emoji, target_id, target_from_me }`. `target_from_me` is true when the reacted-to message was sent by this account; an empty `emoji` means the reaction was removed |
+| `revoke` | `target_id`: the message deleted for everyone |
+| `edit` | `target_id`, and `text` with the new text or caption when the edit is textual |
+| `unknown` | `raw_type`: the protobuf field name of the content (e.g. `liveLocationMessage`, poll votes, button replies) |
+
+Protocol traffic that is not a message (disappearing-mode toggles, key shares, history sync notices, bare key-distribution envelopes) produces no webhook and no `/message/incoming` entry.
+
 ### `addressing_mode` on incoming webhooks
 
 Incoming-message webhooks include an `addressing_mode` field alongside `from`:

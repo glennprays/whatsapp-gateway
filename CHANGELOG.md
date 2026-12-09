@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Versions follow
 ## [Unreleased]
 
 ### Added
+- **Reactions, edits and deletions get real types**: `message.incoming` with `type: reaction` (`reaction { emoji, target_id, target_from_me }`), `revoke` (`target_id`) and `edit` (`target_id`, `text`), in webhooks and `GET /message/incoming`. What stays `unknown` carries `raw_type` (protobuf field name).
 - **`reply_to` on incoming messages**: a message that quotes another carries `reply_to { id, sender, from_me, text }` in webhooks and `GET /message/incoming`. `from_me` matches both the account's phone-number JID and its LID; `text` is capped at 200 characters.
 - **Media result fields**: incoming `media` gains `hosted` (true only when `url` points to the gateway's storage) and `error` (`too_large`, `unsupported_type`, `download_failed`) so consumers no longer guess whether `url` is fetchable.
 - **Check before download**: an incoming file whose declared MIME type is not allowed or whose declared size exceeds `WEBHOOK_MEDIA_MAX_FILE_SIZE_BYTES` is no longer downloaded. The post-download size check stays.
@@ -13,6 +14,7 @@ All notable changes to this project are documented here. Versions follow
 - **`message.from_me` webhook (opt-in)**: messages the account owner sends from the phone, WhatsApp Web or desktop are emitted as `message.from_me` (same flat fields as `message.incoming` plus `from_me: true`, `to`, `to_addressing_mode`; `from` is the account's own number). Delivered only to subscriptions whose `events` list it explicitly: an empty filter keeps meaning "all events except opt-in ones", so existing integrations do not start receiving their owner's messages. User content only, media never downloaded, not written to `/message/incoming`. Nothing is built or published when no subscription opted in.
 
 ### Changed
+- **Protocol traffic no longer produces webhooks**: disappearing-mode toggles, key shares, history sync notices and bare key-distribution envelopes used to arrive as `message.incoming` with `type: unknown`; they are now dropped before the buffer, the queue and the webhook (also for events an older build queued). Reactions, edits and deletions that used to be `unknown` now carry their own `type`.
 - **`media.mime_type` is normalized** (lower case, parameters cut) in webhooks and `GET /message/incoming`. A consumer that compared the raw string with parameters (`audio/ogg; codecs=opus`) now sees `audio/ogg`.
 
 ### Fixed

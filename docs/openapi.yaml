@@ -1291,6 +1291,14 @@ components:
         - video
         - audio
         - document
+        - sticker
+        - contact
+        - location
+        - poll
+        - reaction
+        - revoke
+        - edit
+        - unknown
     IncomingMessageMediaInfo:
       type: object
       properties:
@@ -1378,6 +1386,31 @@ components:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
         reply_to:
           $ref: '#/components/schemas/IncomingReplyTo'
+        reaction:
+          $ref: '#/components/schemas/IncomingReaction'
+        target_id:
+          type: string
+          description: For `revoke` and `edit`, the id of the message deleted or edited.
+          example: "3EB0C767D26A1B2E"
+        raw_type:
+          type: string
+          description: For `unknown`, the protobuf field name of the content (e.g. `liveLocationMessage`).
+          example: "liveLocationMessage"
+
+    IncomingReaction:
+      type: object
+      description: A reaction to an earlier message. An empty `emoji` means the reaction was removed.
+      properties:
+        emoji:
+          type: string
+          example: "👍"
+        target_id:
+          type: string
+          example: "3EB0C767D26A1B2E"
+        target_from_me:
+          type: boolean
+          description: True when the target message was sent by this account.
+          example: true
 
     IncomingReplyTo:
       type: object
@@ -1493,6 +1526,16 @@ components:
           $ref: '#/components/schemas/IncomingMessageMediaInfo'
         reply_to:
           $ref: '#/components/schemas/IncomingReplyTo'
+        reaction:
+          $ref: '#/components/schemas/IncomingReaction'
+        target_id:
+          type: string
+          description: For `revoke` and `edit`, the id of the message deleted or edited.
+          example: "3EB0C767D26A1B2E"
+        raw_type:
+          type: string
+          description: For `unknown`, the protobuf field name of the content (e.g. `liveLocationMessage`).
+          example: "liveLocationMessage"
 
     IncomingMessagesResponse:
       type: object

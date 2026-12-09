@@ -14,17 +14,28 @@ import (
 //
 // Once Pushed into a buffer, instances MUST be treated as read-only.
 type IncomingMessage struct {
-	MessageID      string         `json:"message_id"`
-	Chat           string         `json:"chat"`
-	From           string         `json:"from"`
-	AddressingMode string         `json:"addressing_mode,omitempty"` // "pn" or "lid"
-	IsGroup        bool           `json:"is_group"`
-	PushName  string         `json:"push_name"`
-	Timestamp int64          `json:"timestamp"`
-	Type      string         `json:"type"`
-	Text      string         `json:"text,omitempty"`
-	Media     *IncomingMedia `json:"media,omitempty"`
-	ReplyTo   *IncomingReplyTo `json:"reply_to,omitempty"`
+	MessageID      string            `json:"message_id"`
+	Chat           string            `json:"chat"`
+	From           string            `json:"from"`
+	AddressingMode string            `json:"addressing_mode,omitempty"` // "pn" or "lid"
+	IsGroup        bool              `json:"is_group"`
+	PushName       string            `json:"push_name"`
+	Timestamp      int64             `json:"timestamp"`
+	Type           string            `json:"type"`
+	Text           string            `json:"text,omitempty"`
+	Media          *IncomingMedia    `json:"media,omitempty"`
+	ReplyTo        *IncomingReplyTo  `json:"reply_to,omitempty"`
+	Reaction       *IncomingReaction `json:"reaction,omitempty"`
+	TargetID       string            `json:"target_id,omitempty"`
+	RawType        string            `json:"raw_type,omitempty"`
+}
+
+// IncomingReaction is a reaction to an earlier message. An empty Emoji means
+// the reaction was removed.
+type IncomingReaction struct {
+	Emoji        string `json:"emoji"`
+	TargetID     string `json:"target_id"`
+	TargetFromMe bool   `json:"target_from_me"`
 }
 
 // IncomingReplyTo references the message an incoming message quotes.
@@ -107,15 +118,32 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		From:           from,
 		AddressingMode: addrMode,
 		IsGroup:        evt.Info.IsGroup,
-		PushName:  evt.Info.PushName,
-		Timestamp: evt.Info.Timestamp.Unix(),
+		PushName:       evt.Info.PushName,
+		Timestamp:      evt.Info.Timestamp.Unix(),
 	}
 	if evt.Message == nil {
 		m.Type = "unknown"
 		return m
 	}
 	m.ReplyTo = buildReplyTo(contextInfoOf(evt.Message), client)
+	kind, _ := ClassifyNonContent(evt.Message)
 	switch {
+	case kind == kindReaction:
+		rm := evt.Message.GetReactionMessage()
+		m.Type = kindReaction
+		m.Reaction = &IncomingReaction{
+			Emoji:        rm.GetText(),
+			TargetID:     rm.GetKey().GetID(),
+			TargetFromMe: targetFromMe(rm.GetKey(), evt.Info.IsFromMe, client),
+		}
+	case kind == kindRevoke:
+		m.Type = kindRevoke
+		m.TargetID = evt.Message.GetProtocolMessage().GetKey().GetID()
+	case kind == kindEdit:
+		pm := evt.Message.GetProtocolMessage()
+		m.Type = kindEdit
+		m.TargetID = pm.GetKey().GetID()
+		m.Text = textOf(pm.GetEditedMessage())
 	case evt.Message.Conversation != nil:
 		m.Type = "text"
 		m.Text = *evt.Message.Conversation
@@ -167,6 +195,7 @@ func toIncomingMessage(evt *events.Message, client *whatsmeow.Client) *IncomingM
 		m.Type = "location"
 	default:
 		m.Type = "unknown"
+		m.RawType = rawType(evt.Message)
 	}
 	return m
 }

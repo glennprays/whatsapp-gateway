@@ -11,6 +11,7 @@ import (
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/binary/proto"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -491,5 +492,115 @@ func TestBuildWebhookPayloadReplyTo(t *testing.T) {
 				t.Fatalf("buffer reply_to = %+v", im.ReplyTo)
 			}
 		})
+	}
+}
+
+func reactionTo(targetID string, keyFromMe bool, participant string) *proto.Message {
+	key := &waCommon.MessageKey{ID: new(targetID), FromMe: new(keyFromMe)}
+	if participant != "" {
+		key.Participant = new(participant)
+	}
+	return &proto.Message{ReactionMessage: &proto.ReactionMessage{Text: new("👍"), Key: key}}
+}
+
+func TestBuildWebhookPayloadReaction(t *testing.T) {
+	cases := []struct {
+		name string
+		ev   *events.Message
+		want bool
+	}{
+		// Customer reacts in a DM to a message the account sent: from the
+		// reactor's view the target is not theirs (FromMe false).
+		{"customer reacts to account message", incomingWith(reactionTo("T1", false, "")), true},
+		// Customer reacts to their own message (FromMe true from their view).
+		{"customer reacts to own message", incomingWith(reactionTo("T2", true, "")), false},
+		{"group reaction to account message", incomingWith(reactionTo("T3", false, "6281200000001@s.whatsapp.net")), true},
+		{"group reaction to third party", incomingWith(reactionTo("T4", false, "6289999@s.whatsapp.net")), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := BuildWebhookPayload(tc.ev, nil, "t", "x", selfClient(), time.Second)
+			if p["type"] != "reaction" {
+				t.Fatalf("type = %v", p["type"])
+			}
+			r := p["reaction"].(map[string]interface{})
+			if r["emoji"] != "👍" || r["target_id"] == "" || r["target_from_me"] != tc.want {
+				t.Fatalf("reaction = %v, want target_from_me %v", r, tc.want)
+			}
+			im := toIncomingMessage(tc.ev, selfClient())
+			if im.Type != "reaction" || im.Reaction == nil || im.Reaction.TargetFromMe != tc.want {
+				t.Fatalf("buffer = %+v", im)
+			}
+		})
+	}
+}
+
+func TestBuildWebhookPayloadRevoke(t *testing.T) {
+	ev := incomingWith(&proto.Message{ProtocolMessage: &proto.ProtocolMessage{
+		Type: proto.ProtocolMessage_REVOKE.Enum(), Key: &waCommon.MessageKey{ID: new("T9")},
+	}})
+	p := BuildWebhookPayload(ev, nil, "t", "x", nil, time.Second)
+	if p["type"] != "revoke" || p["target_id"] != "T9" {
+		t.Fatalf("payload = %v", p)
+	}
+	if im := toIncomingMessage(ev, nil); im.Type != "revoke" || im.TargetID != "T9" {
+		t.Fatalf("buffer = %+v", im)
+	}
+}
+
+func TestBuildWebhookPayloadEdit(t *testing.T) {
+	ev := incomingWith(&proto.Message{ProtocolMessage: &proto.ProtocolMessage{
+		Type:          proto.ProtocolMessage_MESSAGE_EDIT.Enum(),
+		Key:           &waCommon.MessageKey{ID: new("T8")},
+		EditedMessage: &proto.Message{ImageMessage: &proto.ImageMessage{Caption: new("new caption")}},
+	}})
+	p := BuildWebhookPayload(ev, nil, "t", "x", nil, time.Second)
+	if p["type"] != "edit" || p["target_id"] != "T8" || p["text"] != "new caption" {
+		t.Fatalf("payload = %v", p)
+	}
+	if _, has := p["media"]; has {
+		t.Fatal("edit must not carry media")
+	}
+}
+
+func TestBuildWebhookPayloadUnknownHasRawType(t *testing.T) {
+	ev := incomingWith(&proto.Message{
+		LiveLocationMessage: &proto.LiveLocationMessage{},
+		MessageContextInfo:  &proto.MessageContextInfo{},
+	})
+	p := BuildWebhookPayload(ev, nil, "t", "x", nil, time.Second)
+	if p["type"] != "unknown" || p["raw_type"] != "liveLocationMessage" {
+		t.Fatalf("payload = %v", p)
+	}
+	if im := toIncomingMessage(ev, nil); im.RawType != "liveLocationMessage" {
+		t.Fatalf("buffer raw_type = %q", im.RawType)
+	}
+}
+
+func TestClassifyNonContentDropsProtocol(t *testing.T) {
+	drops := []*proto.Message{
+		{ProtocolMessage: &proto.ProtocolMessage{Type: proto.ProtocolMessage_EPHEMERAL_SETTING.Enum()}},
+		{ProtocolMessage: &proto.ProtocolMessage{Type: proto.ProtocolMessage_APP_STATE_SYNC_KEY_SHARE.Enum()}},
+		{ProtocolMessage: &proto.ProtocolMessage{Type: proto.ProtocolMessage_HISTORY_SYNC_NOTIFICATION.Enum()}},
+		{ProtocolMessage: &proto.ProtocolMessage{Type: proto.ProtocolMessage_REVOKE.Enum()}}, // no key id
+		{SenderKeyDistributionMessage: &proto.SenderKeyDistributionMessage{GroupID: new("g")}},
+		{MessageContextInfo: &proto.MessageContextInfo{}},
+	}
+	for i, m := range drops {
+		if _, drop := ClassifyNonContent(m); !drop {
+			t.Errorf("case %d: drop = false, want true", i)
+		}
+	}
+	keeps := []*proto.Message{
+		nil,
+		{Conversation: new("x")},
+		{Conversation: new("x"), SenderKeyDistributionMessage: &proto.SenderKeyDistributionMessage{}},
+		{LiveLocationMessage: &proto.LiveLocationMessage{}},
+		reactionTo("T", false, ""),
+	}
+	for i, m := range keeps {
+		if _, drop := ClassifyNonContent(m); drop {
+			t.Errorf("keep case %d: drop = true", i)
+		}
 	}
 }

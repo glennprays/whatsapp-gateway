@@ -228,3 +228,29 @@ func TestHandleEventFromMeDeliveredToOptedInSubscription(t *testing.T) {
 		t.Fatalf("buffer holds %d messages, want 0", len(got))
 	}
 }
+
+func TestHandleEventProtocolMessageNotBuffered(t *testing.T) {
+	const phone = "628100000004"
+	h, hits := fromMeHandlerSetup(t, phone, []waDomain.WebhookSubscription{{Events: ""}}, nil)
+	ev := ownTextEvent(phone, &waProto.Message{ProtocolMessage: &waProto.ProtocolMessage{
+		Type: waProto.ProtocolMessage_EPHEMERAL_SETTING.Enum(),
+	}})
+	ev.Info.IsFromMe = false
+	ev.Info.Sender = types.NewJID("6281300000821", types.DefaultUserServer)
+	h.HandleEvent(phone, ev)
+	time.Sleep(200 * time.Millisecond)
+	if n := atomic.LoadInt32(hits); n != 0 {
+		t.Fatalf("receiver got %d requests, want 0", n)
+	}
+	if got := h.GetIncomingMessages(phone, 10); len(got) != 0 {
+		t.Fatalf("buffer holds %d messages, want 0", len(got))
+	}
+
+	// A plain incoming text still lands in the buffer.
+	ev2 := ownTextEvent(phone, &waProto.Message{Conversation: new("hi")})
+	ev2.Info.IsFromMe = false
+	h.HandleEvent(phone, ev2)
+	if got := h.GetIncomingMessages(phone, 10); len(got) != 1 {
+		t.Fatalf("buffer holds %d messages, want 1", len(got))
+	}
+}

@@ -82,6 +82,11 @@ func (h *handler) HandleEvent(phoneNumber string, evt any) {
 	// Type switch on event
 	switch v := evt.(type) {
 	case *events.Message:
+		// Protocol traffic that is not a message produces nothing.
+		if _, drop := ClassifyNonContent(v.Message); drop {
+			return
+		}
+
 		// Own messages (sent from another linked device) only matter as
 		// message.from_me, and only for user content.
 		fromMe := v.Info.IsFromMe
